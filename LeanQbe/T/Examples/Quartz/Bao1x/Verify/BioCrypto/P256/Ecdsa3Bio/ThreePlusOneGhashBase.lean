@@ -185,7 +185,7 @@ private theorem evalBioEffects_congr3 {sh₁ sh₂ : BioSharedState}
   | nonmem_load _ addr _ _ ih =>
     simp only [evalBioEffects, bioReadByte, bioReadHalf, bioReadWord32_congr3 him hext hflt addr]
     exact ih _ _ him hext hflt
-  | @nonmem_store dmem addr bits _ ret ih =>
+  | nonmem_store dmem addr bs ret ih =>
     simp only [evalBioEffects, bioWriteByte, bioWriteHalf, bioWriteWord32]
     have hStep : ∀ (w : BitVec 32) (strb : BitVec 4),
         match evalBioEffects 3 (bioWriteMasked 3 sh₁ addr w strb) (ret dmem),
@@ -199,12 +199,13 @@ private theorem evalBioEffects_congr3 {sh₁ sh₂ : BioSharedState}
         cases he2 : evalBioEffects 3 (bioWriteMasked 3 sh₂ addr w strb) (ret dmem) <;>
         simp only [he1, he2] at hRec ⊢
       · exact ⟨hRec.1, hw.trans hRec.2⟩
-    by_cases h8 : (bits == 8) = true
-    · simp only [h8, ↓reduceIte]; exact hStep _ _
-    · by_cases h16 : (bits == 16) = true
-      · simp only [h8, h16, ↓reduceIte]; exact hStep _ _
-      · simp only [h8, h16]; exact hStep _ _
-  | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _ | undefined _ =>
+    by_cases h1 : (bs.length == 1) = true
+    · simp only [h1, ↓reduceIte]; exact hStep _ _
+    · by_cases h2 : (bs.length == 2) = true
+      · simp only [h1, h2, ↓reduceIte]; exact hStep _ _
+      · simp only [h1, h2]; exact hStep _ _
+  | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _
+  | nonmem_rmw _ _ _ _ _ _ | undefined _ =>
     trivial
 
 private theorem execBioDatapathOp_congr3 {sh₁ sh₂ : BioSharedState}

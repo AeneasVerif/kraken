@@ -179,7 +179,7 @@ private theorem evalBioEffects_sh3 (eff : Kraken.RISCV.Effects 32)
   | nonmem_load _ a bits _ ih =>
     simp only [evalBioEffects, bioReadByte, bioReadHalf, bioReadWord32_congr_sh3 h]
     exact ih _ _ h
-  | @nonmem_store dmem a bits val ret ih =>
+  | nonmem_store dmem a bs ret ih =>
     simp only [evalBioEffects, bioWriteByte, bioWriteHalf, bioWriteWord32]
     have hStep : ∀ w s,
         match evalBioEffects 3 (bioWriteMasked 3 sh₁ a w s) (ret dmem),
@@ -205,13 +205,14 @@ private theorem evalBioEffects_sh3 (eff : Kraken.RISCV.Effects 32)
             hFr'.2.1.trans hfr.2.1, hFr'.2.2.1.trans hfr.2.2.1, hFr'.2.2.2.1.trans hfr.2.2.2.1,
             hFr'.2.2.2.2.1.trans hfr.2.2.2.2.1, hFr'.2.2.2.2.2.trans hfr.2.2.2.2.2⟩,
             hf2.trans hF2'⟩
-    by_cases h8 : (bits == 8) = true
-    · simp only [h8, ↓reduceIte]
+    by_cases h1 : (bs.length == 1) = true
+    · simp only [h1, ↓reduceIte]
       exact hStep _ _
-    · by_cases h16 : (bits == 16) = true <;> (
-        simp only [h8, h16, Bool.false_eq_true, ↓reduceIte]
+    · by_cases h2 : (bs.length == 2) = true <;> (
+        simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
         exact hStep _ _)
-  | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _ | undefined _ => trivial
+  | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _
+  | nonmem_rmw _ _ _ _ _ _ | undefined _ => trivial
 
 private theorem execBioDatapathOp_sh3 {sh₁ sh₂ : BioSharedState} (h : SharedEq3 sh₁ sh₂)
     (evalRegs : RegFile 32) (pc32 : BitVec 32) (op : Operation) (sz : Nat) (rd? : Option Reg) :

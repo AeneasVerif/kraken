@@ -71,7 +71,7 @@ abbrev bioClkId    : Reg := .x31
     | .word 0 _ :: rest => go pc acc rest
     | .byteArray bs :: rest =>
       if bs.isEmpty then go pc acc rest else none
-    | .word _ _ :: _ => none
+    | .word _ _ :: _ | .align _ _ :: _ | .nop _ :: _ | .nops _ :: _ => none
   go (Int64.ofBitVec (baseAddr.zeroExtend 64)) [] prog
 
 /-- Assemble a `Kraken.RISCV.Program` (32-bit instructions, labels, and `.word 4` entries)
@@ -94,7 +94,7 @@ starting at `baseAddr` into 32-bit words via `Kraken.RISCV.resolveInstr` and
     | .word 0 _ :: rest => go pc acc rest
     | .byteArray bs :: rest =>
       if bs.isEmpty then go pc acc rest else none
-    | .word _ _ :: _ => none
+    | .word _ _ :: _ | .align _ _ :: _ | .nop _ :: _ | .nops _ :: _ => none
   go (Int64.ofBitVec (baseAddr.zeroExtend 64)) [] prog
 
 /-- Unwrap `bioAssembleWords`, defaulting to `[]` on error (use with `isSome` checks). -/

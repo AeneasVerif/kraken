@@ -576,9 +576,9 @@ theorem coreIoExec_lw_local {cid : CoreId} {c : BioCoreState} {sh : BioSharedSta
     Xlen.bits, MemWidth.bytes, MemWidth.bits, opArchRd, bioDestReg, isFenceOp]
   rw [hme, haAl, reg_beq_false3 hrd0]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, evalBioEff_reqR3, mem_loadInt_empty3,
-    evalBioEffects, show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-    bioReadWord32, hroute, MachineData.setReg, RegFile.get_set_same _ hrd0, Option.map,
-    hpd.2.2.1, hpd.2.2.2 hrd0, pc_next_back3, BitVec.setWidth_eq, BitVec.signExtend_eq]
+    evalBioEffects, show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+    ofBytes_toBytes_32, bioReadWord32, hroute, MachineData.setReg, RegFile.get_set_same _ hrd0,
+    Option.map, hpd.2.2.1, hpd.2.2.2 hrd0, pc_next_back3, BitVec.setWidth_eq, BitVec.signExtend_eq]
   rfl
 
 /-- Generic 1-step `CoreIoExec` for local IMEM `SW rs2, imm(rs1)` (`a < 0x1000`, aligned). -/
@@ -658,8 +658,9 @@ theorem coreIoExec_sw_local {cid : CoreId} {c : BioCoreState} {sh : BioSharedSta
       Xlen.bits, MemWidth.bytes, MemWidth.bits, opArchRd, bioDestReg, isFenceOp]
     rw [hme, hr2, haAl]
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, evalBioEff_reqW3, mem_loadInt_empty3,
-      evalBioEffects, show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-      bioWriteWord32, BitVec.setWidth_eq, hwm, pc_next_back3]
+      evalBioEffects, Int.toBytes_length, show (4 == 1) = false from rfl,
+      show (4 == 2) = false from rfl, ofBytes_toBytes_32, bioWriteWord32, BitVec.setWidth_eq,
+      hwm, pc_next_back3]
     rfl
   exact coreIoExec_of_stepped clk hnt hnp hdec hng hsc
     (sharedCommStateEq_refl _) rfl (fun o ho => Vec4.get_set_of_ne _ ho.symm _)

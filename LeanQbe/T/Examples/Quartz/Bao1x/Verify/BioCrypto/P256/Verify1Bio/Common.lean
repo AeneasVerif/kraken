@@ -348,7 +348,7 @@ private theorem effects_all_mono' {P Q : MachineState 32 → Prop} (h : ∀ s, P
   | require_exec_access _ _ ih => exact ih () hp
   | undefined _ ih => exact fun v => ih v (hp v)
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hp.elim
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact hp.elim
 
 /-- **Reflective Straight-Line Block Theorem (`verifyBlock_sound`):**
 Checks all fetches and purity of a straight-line basic block ONCE via `by decide` and steps the

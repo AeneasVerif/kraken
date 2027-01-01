@@ -526,8 +526,8 @@ theorem classifyStepOp_spec {op : Operation} {s : DecodedStepOp}
       simp only [hisAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
         (evalBioEffects_req_rw cid sh _ _).1, heven]
       rw [mem_loadInt_empty_w32]
-      dsimp only [evalBioEffects, MemWidth.bits]
-      simp only [BitVec.setWidth_eq, BitVec.signExtend_eq]
+      dsimp only [evalBioEffects, MemWidth.bits, MemWidth.bytes]
+      simp only [BitVec.setWidth_eq, ofBytes_toBytes_32, BitVec.signExtend_eq]
       rw [opArchRd_eq_ite _ rd' rfl]
       by_cases h0 : rd' = .x0
       · subst h0
@@ -559,8 +559,9 @@ theorem classifyStepOp_spec {op : Operation} {s : DecodedStepOp}
       simp only [hisAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
         (evalBioEffects_req_rw cid sh _ _).2, heven]
       rw [mem_loadInt_empty_w32]
-      dsimp only [evalBioEffects, MemWidth.bits]
-      simp only [BitVec.setWidth_eq, hpc, Option.map_none]
+      dsimp only [evalBioEffects, MemWidth.bits, MemWidth.bytes]
+      rw [Int.toBytes_length]
+      simp only [ofBytes_toBytes_32, BitVec.setWidth_eq, hpc, Option.map_none]
       rfl
     | _ =>
       dsimp only [classifyStepOp, memInt64?] at hcls

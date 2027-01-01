@@ -272,7 +272,7 @@ private theorem evalBioEffects_eq3 (eff : Kraken.RISCV.Effects 32) (sh₁ sh₂ 
   | nonmem_load _ a _ _ ih =>
     simp only [evalBioEffects, bioReadByte, bioReadHalf, sh3Eq_readWord h3 a]
     exact ih _ _ sh₁ sh₂ h3
-  | @nonmem_store dmem a bits v ret ih =>
+  | nonmem_store dmem a bs ret ih =>
     have hStep : ∀ w s,
         match evalBioEffects 3 (bioWriteMasked 3 sh₁ a w s) (ret dmem),
               evalBioEffects 3 (bioWriteMasked 3 sh₂ a w s) (ret dmem) with
@@ -287,7 +287,7 @@ private theorem evalBioEffects_eq3 (eff : Kraken.RISCV.Effects 32) (sh₁ sh₂ 
       · trivial
       · exact ⟨hRec.1, sh3Fr_trans hw hRec.2⟩
     simp only [evalBioEffects, bioWriteByte, bioWriteHalf, bioWriteWord32]
-    cases (bits == 8) <;> cases (bits == 16) <;> exact hStep _ _
+    cases (bs.length == 1) <;> cases (bs.length == 2) <;> exact hStep _ _
   | _ => trivial
 
 private theorem execBioDatapathOp_eq3 (sh₁ sh₂ : BioSharedState)

@@ -1274,7 +1274,7 @@ private theorem stepCoreCleanOp_simulates_execDecoded
     | some iv =>
       rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
       dsimp only [evalBioEffects, effectsReach] at hr ⊢
-      simp only [beq_self_eq_true, ↓reduceIte]
+      simp only [beq_self_eq_true, ↓reduceIte, ofBytes_toBytes_8]
       rw [load_agree_W8 hrel.memEq hld, int64_setWidth32_of_zeroExtend, hnext_and]
       exact finalize_reg_step _ rd _ _ rfl hrel (hrd_lt_of rd rfl) hnext_even hr
   | LH rd src | LHU rd src =>
@@ -1297,8 +1297,8 @@ private theorem stepCoreCleanOp_simulates_execDecoded
       | some iv =>
         rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects, effectsReach] at hr ⊢
-        simp only [show (16 == 8) = false from rfl, beq_self_eq_true,
-          Bool.false_eq_true, ↓reduceIte]
+        simp only [show (2 == 1) = false from rfl, beq_self_eq_true,
+          Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_16]
         rw [load_agree_W16 hal hrel.memEq hld, int64_setWidth32_of_zeroExtend, hnext_and]
         exact finalize_reg_step _ rd _ _ rfl hrel (hrd_lt_of rd rfl) hnext_even hr
   | LW rd src =>
@@ -1321,8 +1321,8 @@ private theorem stepCoreCleanOp_simulates_execDecoded
       | some iv =>
         rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects, effectsReach] at hr ⊢
-        simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-          Bool.false_eq_true, ↓reduceIte]
+        simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32]
         rw [load_agree_W32 hal hrel.memEq hld, int64_setWidth32_of_zeroExtend, hnext_and]
         exact finalize_reg_step _ rd _ _ rfl hrel (hrd_lt_of rd rfl) hnext_even hr
   | SB rs2 dst =>
@@ -1338,7 +1338,8 @@ private theorem stepCoreCleanOp_simulates_execDecoded
     | some _ =>
       rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
       dsimp only [evalBioEffects, effectsReach] at hr ⊢
-      simp only [beq_self_eq_true, ↓reduceIte, BitVec.setWidth_eq]
+      rw [Int.toBytes_length]
+      simp only [beq_self_eq_true, ↓reduceIte, ofBytes_toBytes_8]
       rw [int64_setWidth32_of_zeroExtend, hnext_and]
       have hst := store_W8_preserves_rel hld hrel.memEq hrel.memDom hrel.codeEq hrel.codeDisj
         (v := (ks.data.regs.get rs2).setWidth 8)
@@ -1368,8 +1369,9 @@ private theorem stepCoreCleanOp_simulates_execDecoded
       | some _ =>
         rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects, effectsReach] at hr ⊢
-        simp only [show (16 == 8) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
-          ↓reduceIte, BitVec.setWidth_eq]
+        rw [Int.toBytes_length]
+        simp only [show (2 == 1) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
+          ↓reduceIte, ofBytes_toBytes_16]
         rw [int64_setWidth32_of_zeroExtend, hnext_and]
         have hst := store_W16_preserves_rel hal hld hrel.memEq hrel.memDom hrel.codeEq
           hrel.codeDisj (v := (ks.data.regs.get rs2).setWidth 16)
@@ -1399,8 +1401,9 @@ private theorem stepCoreCleanOp_simulates_execDecoded
       | some _ =>
         rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects, effectsReach] at hr ⊢
-        simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-          Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq]
+        rw [Int.toBytes_length]
+        simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32]
         rw [int64_setWidth32_of_zeroExtend, hnext_and]
         have hst := store_W32_preserves_rel hal hld hrel.memEq hrel.memDom hrel.codeEq
           hrel.codeDisj (v := ks.data.regs.get rs2)

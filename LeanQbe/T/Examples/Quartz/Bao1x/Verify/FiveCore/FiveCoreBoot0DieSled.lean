@@ -138,8 +138,8 @@ private theorem die_zero_iter (env : MmioEnv 32) {x : BitVec 32} (pc0 : BitVec 3
         hAlBv]
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       rw [die_eval_req _ _ _ _ _ (Or.inr rfl), hNone]
-      dsimp only [evalEffectsMmio, MemWidth.bytes, MemWidth.bits, BitVec.zeroExtend]
-      rw [die_pc64_nxt]; rfl
+      dsimp only [evalEffectsMmio, MemWidth.bytes, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+      rw [Int.toBytes_length, BitVec.ofInt_ofBytes_toBytes 32 4 rfl, die_pc64_nxt]; rfl
     · obtain ⟨raw, hLoad⟩ := die_loadInt4_sram hInv.2.1 hSr
       let d1 := Mem.storeInt st.mach.data.dmem addr 4 0
       have hSB : SRAM_BASE.toNat = 0x6100_0000 := by decide

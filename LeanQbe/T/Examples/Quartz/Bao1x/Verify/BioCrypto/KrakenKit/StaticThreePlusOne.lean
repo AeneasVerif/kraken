@@ -142,7 +142,7 @@ theorem stepCore_filter_protects_extMem (cid : CoreId) (c : BioCoreState)
     | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
       exact fun sh0 hf => ih () sh0 hf
     | nonmem_load _ _ _ _ ih => exact fun sh0 hf => ih _ _ sh0 hf
-    | @nonmem_store dmem a bits _ ret ih =>
+    | nonmem_store dmem a bs ret ih =>
       intro sh0 hf
       simp only [evalBioEffects, bioWriteByte, bioWriteHalf, bioWriteWord32]
       have hS : ∀ w s, match evalBioEffects cid (bioWriteMasked cid sh0 a w s) (ret dmem) with
@@ -157,13 +157,13 @@ theorem stepCore_filter_protects_extMem (cid : CoreId) (c : BioCoreState)
           | some p =>
             rw [h3] at hRec
             exact ⟨hRec.1.trans hw, hRec.2⟩
-      by_cases h8 : (bits == 8) = true
-      · simp only [h8, ↓reduceIte]
+      by_cases h1 : (bs.length == 1) = true
+      · simp only [h1, ↓reduceIte]
         exact hS _ _
-      · by_cases h16 : (bits == 16) = true
-        · simp only [h8, h16, ↓reduceIte]
+      · by_cases h2 : (bs.length == 2) = true
+        · simp only [h1, h2, ↓reduceIte]
           exact hS _ _
-        · simp only [h8, h16]
+        · simp only [h1, h2]
           exact hS _ _
     | _ =>
       intro _ _

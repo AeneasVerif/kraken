@@ -436,7 +436,8 @@ private theorem evalBioEffects_gpio_comm (g : GpioState) (s : BioSharedState)
     fun sh a _ _ => by cases hr : routeAddr sh.filter a <;> simp [bioWriteMasked, hr]
   induction eff generalizing s with
   | done _ => rfl
-  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _ | undefined _ => rfl
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
+  | nonmem_rmw _ _ _ _ _ _ | undefined _ => rfl
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact ih () s
   | nonmem_load _ _ _ _ ih => exact ih _ _ s
@@ -625,7 +626,7 @@ theorem pureStep_store_addr_in_stack {img : ByteArray}
 `[0x0d30, 0x1000)`. -/
 private def EffectsStoresInStack : Kraken.RISCV.Effects 32 → Prop
   | .done _ | .unimplemented _ | .gp_unaligned _ _ | .divide_error | .unaligned_sp _
-  | @Kraken.Effects.undefined _ _ _ _ _ => True
+  | .nonmem_rmw .. | @Kraken.Effects.undefined _ _ _ _ _ => True
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     EffectsStoresInStack (ok ())
   | .nonmem_load _ _ _ ret => ∀ v dm, EffectsStoresInStack (ret v dm)
@@ -639,11 +640,12 @@ private theorem evalBioEffects_preserves_imem_ext {sh : BioSharedState}
     EcdhImemLoaded sh'.imems ∧ sh'.extMem = sh.extMem := by
   induction eff generalizing sh with
   | done _ => cases hev; exact ⟨him, rfl⟩
-  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _ | undefined _ => cases hev
+  | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
+  | nonmem_rmw _ _ _ _ _ _ | undefined _ => cases hev
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact ih () him hsafe hev
   | nonmem_load _ _ _ _ ih => exact ih _ _ him (hsafe _ _) hev
-  | @nonmem_store _ addr bits v _ ih =>
+  | nonmem_store _ addr bs _ ih =>
     have hnd : ∀ a w s, 0x0d30 ≤ a.toNat ∧ a.toNat < 0x1000 →
         EcdhImemLoaded (bioWriteMasked 0 sh a w s).imems ∧
         (bioWriteMasked 0 sh a w s).extMem = sh.extMem := fun a w s ha =>
@@ -653,12 +655,12 @@ private theorem evalBioEffects_preserves_imem_ext {sh : BioSharedState}
         rw [(bioWriteMasked_preserves_ecdhImem sh a w s ha.1 ha.2).2.1 i hi836]
         exact him i hi,
        (bioWriteMasked_preserves_ecdhImem sh a w s ha.1 ha.2).1⟩
-    have him1 : EcdhImemLoaded (if bits == 8 then bioWriteByte 0 sh addr (v.setWidth 8)
-        else if bits == 16 then bioWriteHalf 0 sh addr (v.setWidth 16)
-        else bioWriteWord32 0 sh addr (v.setWidth 32)).imems ∧
-        (if bits == 8 then bioWriteByte 0 sh addr (v.setWidth 8)
-        else if bits == 16 then bioWriteHalf 0 sh addr (v.setWidth 16)
-        else bioWriteWord32 0 sh addr (v.setWidth 32)).extMem = sh.extMem := by
+    have him1 : EcdhImemLoaded (if bs.length == 1 then bioWriteByte 0 sh addr (BitVec.ofBytes 8 bs)
+        else if bs.length == 2 then bioWriteHalf 0 sh addr (BitVec.ofBytes 16 bs)
+        else bioWriteWord32 0 sh addr (BitVec.ofBytes 32 bs)).imems ∧
+        (if bs.length == 1 then bioWriteByte 0 sh addr (BitVec.ofBytes 8 bs)
+        else if bs.length == 2 then bioWriteHalf 0 sh addr (BitVec.ofBytes 16 bs)
+        else bioWriteWord32 0 sh addr (BitVec.ofBytes 32 bs)).extMem = sh.extMem := by
       split
       · exact hnd _ _ _ hsafe.1
       · split <;> exact hnd _ _ _ hsafe.1
@@ -793,7 +795,7 @@ theorem pureStep_preserves_imem_ext {img : ByteArray}
                     | none =>
                       .nonmem_store (∅ : Mem 32)
                         ((buildKrakenEvalRegs 0 core sh env d).get rs1 +
-                          imm64.toBitVec.setWidth 32) v fun dm' =>
+                          imm64.toBitVec.setWidth 32) (v.toBytes mw.bytes) fun dm' =>
                         .done ⟨{ regs := buildKrakenEvalRegs 0 core sh env d, dmem := dm', csrs :=
                           {} },
                           Int64.ofBitVec ((((core.pc &&& ~~~1#32) +

@@ -552,8 +552,8 @@ private theorem stepCoreCleanOp_lw3 (cid : CoreId) (c : BioCoreState) (sh : BioS
   simp_ite [hg1, hal, Bool.not_true]
   rw [evalBioEffects_require_r3, mem_loadInt_empty_4_3]
   dsimp only [evalBioEffects, MachineData.setReg]
-  simp_ite [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl, BitVec.setWidth_eq,
-    BitVec.signExtend_eq, hrdne, Option.map_some, RegFile.get_set_same _ hrd0 _,
+  simp_ite [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl, BitVec.setWidth_eq,
+    ofBytes_toBytes_32, BitVec.signExtend_eq, hrdne, Option.map_some, RegFile.get_set_same _ hrd0 _,
     bioReadWord32_of_local_cid cid hloc.1, hcw, hdw, int64_setWidth32_zext3, bv32_mask_not1_idem3]
 
 private theorem stepCoreCleanOp_sw3 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
@@ -589,8 +589,10 @@ private theorem stepCoreCleanOp_sw3 (cid : CoreId) (c : BioCoreState) (sh : BioS
   simp_ite [hgb, hg2, hal, Bool.not_true]
   rw [evalBioEffects_require_w3, mem_loadInt_empty_4_3]
   dsimp only [evalBioEffects]
-  simp_ite [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl, BitVec.setWidth_eq,
-    bioWriteWord32_of_local_cid cid sh hloc.1, int64_setWidth32_zext3, bv32_mask_not1_idem3]
+  rw [Int.toBytes_length]
+  simp_ite [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl, ofBytes_toBytes_32,
+    BitVec.setWidth_eq, bioWriteWord32_of_local_cid cid sh hloc.1, int64_setWidth32_zext3,
+    bv32_mask_not1_idem3]
 
 private theorem fifo_checkWriteBlock_none3 (sh : BioSharedState) (env : BioCoreEnv) (fid : FifoId)
     (hw : (sh.fifos.get fid).writable = true) :

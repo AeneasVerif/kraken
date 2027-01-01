@@ -145,17 +145,17 @@ private theorem execBioDatapath_memOp_some {cid : CoreId} {sh : BioSharedState}
       first
       | (simp only [Kraken.RISCV.isAligned, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
          rw [evalBioEffects_req_write, mem_loadInt_empty_none]
-         simp [evalBioEffects, bioWriteByte, hWrF, hrd])
+         simp [evalBioEffects, Int.toBytes_length, bioWriteByte, hWrF, hrd])
       | (cases Kraken.RISCV.isAligned .W16 _
          · simp [evalBioEffects, execMisalignedFallback, bioWriteHalf, hWrF, hrd]
          · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
            rw [evalBioEffects_req_write, mem_loadInt_empty_none]
-           simp [evalBioEffects, bioWriteHalf, hWrF, hrd])
+           simp [evalBioEffects, Int.toBytes_length, bioWriteHalf, hWrF, hrd])
       | (cases Kraken.RISCV.isAligned .W32 _
          · simp [evalBioEffects, execMisalignedFallback, bioWriteWord32, hWrF, hrd]
          · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
            rw [evalBioEffects_req_write, mem_loadInt_empty_none]
-           simp [evalBioEffects, bioWriteWord32, hWrF, hrd])
+           simp [evalBioEffects, Int.toBytes_length, bioWriteWord32, hWrF, hrd])
 
 private theorem stepCore_memOp_status {cid : CoreId} {c : BioCoreState}
     {sh : BioSharedState} {env : BioCoreEnv} {d : DecodedBioInstr}
@@ -353,8 +353,8 @@ private theorem stepCore_load_extMem_diff {cid : CoreId} {c : BioCoreState} {sh 
       first
       | (simp only [Kraken.RISCV.isAligned, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
          rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-         simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0, hrd, hCwM,
-           loaded, hop])
+         simp [evalBioEffects, ofBytes_toBytes_8, isFenceOp,
+           Kraken.RISCV.RegFile.get_set_same _ hRdNe0, hrd, hCwM, loaded, hop])
       | (cases Kraken.RISCV.isAligned .W16 a with
          | false =>
            simp only [Bool.not_false, ↓reduceIte, evalBioEffects, execMisalignedFallback, haEval]
@@ -362,8 +362,8 @@ private theorem stepCore_load_extMem_diff {cid : CoreId} {c : BioCoreState} {sh 
          | true =>
            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
            rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-           simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0, hrd, hCwM,
-             loaded, hop])
+           simp [evalBioEffects, ofBytes_toBytes_16, isFenceOp,
+             Kraken.RISCV.RegFile.get_set_same _ hRdNe0, hrd, hCwM, loaded, hop])
       | (cases Kraken.RISCV.isAligned .W32 a with
          | false =>
            simp only [Bool.not_false, ↓reduceIte, evalBioEffects, execMisalignedFallback, haEval]
@@ -371,8 +371,8 @@ private theorem stepCore_load_extMem_diff {cid : CoreId} {c : BioCoreState} {sh 
          | true =>
            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
            rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-           simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0, hrd, hCwM,
-             loaded, hop])
+           simp [evalBioEffects, ofBytes_toBytes_32, isFenceOp,
+             Kraken.RISCV.RegFile.get_set_same _ hRdNe0, hrd, hCwM, loaded, hop])
   have hNeLoaded :
       let shM0 : BioSharedState :=
         { popMaskedFifos sh (bioFifoRdMask d) with extMem := WordMem.writeWord sh.extMem widx 0#32 }
@@ -539,7 +539,8 @@ private theorem stepCore_store_extMem_diff {cid : CoreId} {c : BioCoreState} {sh
       simp only [Kraken.RISCV.MachineData.store, haEval, Kraken.RISCV.isAligned, Bool.not_true,
         Bool.false_eq_true, ↓reduceIte]
       rw [evalBioEffects_req_write, mem_loadInt_empty_none]
-      simp only [evalBioEffects, bioWriteByte, BitVec.truncate_eq_setWidth, BitVec.setWidth_eq]
+      simp only [evalBioEffects, Int.toBytes_length, ofBytes_toBytes_8, bioWriteByte,
+        BitVec.truncate_eq_setWidth]
       exact hWr v _ _ hnzB
     · have hnzH : (if a.getLsbD 1 then 0b1100#4 else 0b0011#4) ≠ 0#4 := by
         cases a.getLsbD 1 <;> decide
@@ -566,7 +567,8 @@ private theorem stepCore_store_extMem_diff {cid : CoreId} {c : BioCoreState} {sh
         simp only [Kraken.RISCV.MachineData.store, haEval, hal, Bool.not_true, Bool.false_eq_true,
           ↓reduceIte]
         rw [evalBioEffects_req_write, mem_loadInt_empty_none]
-        simp only [evalBioEffects, bioWriteHalf, BitVec.truncate_eq_setWidth, BitVec.setWidth_eq]
+        simp only [evalBioEffects, Int.toBytes_length, ofBytes_toBytes_16, bioWriteHalf,
+          BitVec.truncate_eq_setWidth]
         exact hWr v _ _ hnzH
     · refine ⟨er.get rs2', 0b1111#4, by decide, fun v => ?_⟩
       rw [hPrep v]
@@ -583,7 +585,8 @@ private theorem stepCore_store_extMem_diff {cid : CoreId} {c : BioCoreState} {sh
       | true =>
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         rw [evalBioEffects_req_write, mem_loadInt_empty_none]
-        simp only [evalBioEffects, bioWriteWord32, BitVec.setWidth_eq]
+        simp only [evalBioEffects, Int.toBytes_length, ofBytes_toBytes_32, bioWriteWord32,
+          BitVec.setWidth_eq]
         exact hWr v _ _ (by decide)
   obtain ⟨w, strb, hnz, hAll⟩ := hRun
   exact mergeWordMask_ne_all w strb hnz

@@ -493,7 +493,7 @@ theorem coreIoExec_sw_popFifo {cid : CoreId} {c : BioCoreState} {sh : BioSharedS
     simp only [hal', Bool.not_true, Bool.false_eq_true, ↓reduceIte, MemWidth.bytes]
     rw [evalBioEffects_require_access (ctor := require_write_access) (fun _ _ => rfl),
       mem_loadInt_empty_4]
-    simp only [evalBioEffects, MemWidth.bits, BitVec.setWidth_eq]
+    simp only [evalBioEffects, Int.toBytes_length, ofBytes_toBytes_32]
     rfl
   unfold stepCoreCleanOp
   rw [hrb, hmask, hpop0]
@@ -560,7 +560,7 @@ theorem coreIoExec_lw_pushFifo {cid : CoreId} {c : BioCoreState} {sh : BioShared
     simp only [hal', Bool.not_true, Bool.false_eq_true, ↓reduceIte, MemWidth.bytes]
     rw [evalBioEffects_require_access (ctor := require_read_access) (fun _ _ => rfl),
       mem_loadInt_empty_4]
-    simp only [evalBioEffects, MachineData.setReg, MemWidth.bits,
+    simp only [evalBioEffects, MachineData.setReg, MemWidth.bits, ofBytes_toBytes_32,
       BitVec.signExtend_eq, BitVec.setWidth_eq]
     rfl
   have hf0 : (fifoReg fid == .x0) = false := by

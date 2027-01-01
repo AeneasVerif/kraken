@@ -652,7 +652,7 @@ private def effectsStackStores (cid : CoreId) : Kraken.RISCV.Effects 32 → Prop
   | .require_read_access _ k | .require_write_access _ k | .require_exec_access _ k =>
     effectsStackStores cid (k ())
   | .nonmem_load _ _ _ k => ∀ v m, effectsStackStores cid (k v m)
-  | @Kraken.Effects.nonmem_store _ _ _ a _ _ k =>
+  | .nonmem_store _ a _ k =>
     (coreStackBase cid ≤ a.toNat ∧ a.toNat < 0x1000) ∧ ∀ m, effectsStackStores cid (k m)
   | _ => True
 

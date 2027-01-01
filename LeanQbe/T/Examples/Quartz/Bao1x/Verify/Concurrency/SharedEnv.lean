@@ -49,14 +49,19 @@ def Effects.AllEnv (env : SharedEnv (MemReq addrW) MemReq.Reply)
     (g : env.State) (post : MachineState Data → env.State → Prop) :
     Effects Data addrW → Prop
   | .done a => post a g
-  | .unimplemented _ | .gp_unaligned _ _ | .divide_error | .unaligned_sp _ => False
-  | .nonmem_load dmem addr bits ret =>
+  | .unimplemented _ | .gp_unaligned _ _ | .divide_error | .unaligned_sp _
+  | .nonmem_rmw .. => False
+  | .nonmem_load dmem addr bytes ret =>
+    let bits := bytes * 8
     env.ok (.load addr bits) g ∧
     ∀ g₁, env.interferes g g₁ →
       env.ok (.load addr bits) g₁ ∧
       (env.enabled (.load addr bits) g₁ →
-        ∀ v g₂, env.step (.load addr bits) g₁ v g₂ → (ret v dmem).AllEnv env g₂ post)
-  | @Effects.nonmem_store _ _ dmem addr _ v ret =>
+        ∀ v g₂, env.step (.load addr bits) g₁ v g₂ →
+          (ret (v.toBytes bytes) dmem).AllEnv env g₂ post)
+  | .nonmem_store dmem addr bs ret =>
+    let bits := bs.length * 8
+    let v : BitVec bits := BitVec.ofBytes bits bs
     env.ok (.store addr v) g ∧
     ∀ g₁, env.interferes g g₁ →
       env.ok (.store addr v) g₁ ∧
@@ -86,7 +91,7 @@ theorem Effects.AllEnv.mono {p₁ p₂ : MachineState Data → env.State → Pro
   | done a => exact fun g => hp a g
   | nonmem_load _ _ _ _ ih =>
     exact fun _ ⟨o, w⟩ =>
-      ⟨o, fun g₁ i => ⟨(w g₁ i).1, fun h v g₂ s => ih v _ g₂ ((w g₁ i).2 h v g₂ s)⟩⟩
+      ⟨o, fun g₁ i => ⟨(w g₁ i).1, fun h v g₂ s => ih (v.toBytes _) _ g₂ ((w g₁ i).2 h v g₂ s)⟩⟩
   | nonmem_store _ _ _ _ ih =>
     exact fun _ ⟨o, w⟩ =>
       ⟨o, fun g₁ i => ⟨(w g₁ i).1, fun h u g₂ s => ih _ g₂ ((w g₁ i).2 h u g₂ s)⟩⟩
@@ -103,7 +108,8 @@ theorem Effects.AllEnv.and {p₁ p₂ : MachineState Data → env.State → Prop
   | nonmem_load _ _ _ _ ih =>
     exact fun _ ⟨o, w₁⟩ ⟨_, w₂⟩ =>
       ⟨o, fun g₁ i =>
-        ⟨(w₁ g₁ i).1, fun h v g₂ s => ih v _ g₂ ((w₁ g₁ i).2 h v g₂ s) ((w₂ g₁ i).2 h v g₂ s)⟩⟩
+        ⟨(w₁ g₁ i).1, fun h v g₂ s =>
+          ih (v.toBytes _) _ g₂ ((w₁ g₁ i).2 h v g₂ s) ((w₂ g₁ i).2 h v g₂ s)⟩⟩
   | nonmem_store _ _ _ _ ih =>
     exact fun _ ⟨o, w₁⟩ ⟨_, w₂⟩ =>
       ⟨o, fun g₁ i =>

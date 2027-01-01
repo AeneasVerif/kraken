@@ -337,7 +337,7 @@ private def c2EffectsStackStores : Kraken.RISCV.Effects 32 → Prop
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     c2EffectsStackStores (ok ())
   | .nonmem_load _ _ _ ret => ∀ v m, c2EffectsStackStores (ret v m)
-  | @Kraken.Effects.nonmem_store _ _ _ a _ _ ret =>
+  | .nonmem_store _ a _ ret =>
     (0x09e0 ≤ a.toNat ∧ a.toNat < 0x1000) ∧ ∀ m, c2EffectsStackStores (ret m)
   | _ => True
 
