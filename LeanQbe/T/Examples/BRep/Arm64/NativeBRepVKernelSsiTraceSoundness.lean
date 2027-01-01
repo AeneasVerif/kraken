@@ -38,6 +38,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -48,7 +49,7 @@ open LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelSsiTrace
 /-! ## 1. Closed Host-Free Arm-XML `stepB`/`ByteSteps` Lifter -/
 
 private theorem arm64_vkst_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
@@ -56,7 +57,7 @@ private theorem arm64_vkst_stepB_done_of_ra_outside {img : CodeImage} {baseAddr 
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
 private theorem arm64_vkst_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64}
-    {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {off : Nat} {s : MachineData} {st' : MachineState}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hoff : off < img.text.size) (hra : RaOutsideImage baseAddr img.text.size ra)
     (hsteps : ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
@@ -80,7 +81,7 @@ private theorem arm64_vkst_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra
     · exact hal.1
     · rw [dite_eq_right hal] at hfirst; exact False.elim hfirst
 
-private noncomputable abbrev arm64VkStByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64VkStByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -93,7 +94,7 @@ private noncomputable abbrev arm64VkStByteSemOps : ByteSemOps _root_.Instr Const
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem arm64VkStByteSemBridge : ByteSemBridge arm64VkStByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -113,27 +114,28 @@ private theorem arm64VkStByteSemBridge : ByteSemBridge arm64VkStByteSemOps where
   hBaseOfByteSteps := arm64_vkst_baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => arm64_vkst_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
@@ -150,7 +152,7 @@ private theorem arm64_vkst_ra_outside (sz : Nat) : RaOutsideImage 0x400000 sz 0x
 private theorem arm64_vkst_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepVKernelSsiTraceUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepVkStImg.image.text.size < 2 ^ 64)
@@ -237,7 +239,7 @@ private theorem arm64_vkst_byteStep_of_nativeSpec
 
 private theorem arm64_vkst_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
       (s.regs.getXReg .X0).toBitVec = a0 ∧ (s.regs.getXReg .X1).toBitVec = a1 ∧
       (s.regs.getXReg .X2).toBitVec = a2 ∧ (s.regs.getXReg .X3).toBitVec = a3 ∧
@@ -292,7 +294,7 @@ public section
 /-- 1. Closed Arm64 `ByteSteps` total correctness & exact `CReal³` value/gradient soundness
 for `brep_vkst_eval_surf_grad_q` across ALL 5 analytic surfaces! -/
 theorem vkst_arm64_eval_surf_grad_q_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pSurf pPt pOut : BitVec 64} {surf : VkabSurfModel} {pt : VkstRatPt3Model}
     {R_ro R_c : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -348,7 +350,7 @@ theorem vkst_arm64_eval_surf_grad_q_total
       hM.1, hM.2.1, hM.2.2.1, hM.2.2.2.1⟩
   · exact ⟨(hQ.2 hN).1, arm64_vkst_sep_replace hMem' (fun _ h => (h.2 hN).2)⟩
 
-private theorem arm64_vkst_argsIn_4 {s : _root_.MachineData} {a0 a1 a2 a3 : BitVec 64}
+private theorem arm64_vkst_argsIn_4 {s : MachineData} {a0 a1 a2 a3 : BitVec 64}
     (h0 : (s.regs.getXReg .X0).toBitVec = a0) (h1 : (s.regs.getXReg .X1).toBitVec = a1)
     (h2 : (s.regs.getXReg .X2).toBitVec = a2) (h3 : (s.regs.getXReg .X3).toBitVec = a3) :
     armTarget.ArgsIn (as := [i64, i64, i64, i64]) (a0, a1, a2, a3, ()) s :=
@@ -360,7 +362,7 @@ private theorem arm64_vkst_argsIn_4 {s : _root_.MachineData} {a0 a1 a2 a3 : BitV
 /-- 2. Closed Arm64 `ByteSteps` total correctness & exact `CReal³` orthogonality/singularity
 soundness for `brep_vkst_ssi_tangent_q`! -/
 theorem vkst_arm64_ssi_tangent_q_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pSa pSb pPt pOut : BitVec 64} {sa sb : VkabSurfModel} {pt : VkstRatPt3Model}
     {R_ro R_c : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -423,7 +425,7 @@ theorem vkst_arm64_ssi_tangent_q_total
 /-- 3. Closed Arm64 `ByteSteps` total correctness & certified `CReal³` residual soundness
 for `brep_vkst_newton_project_step`! -/
 theorem vkst_arm64_newton_project_step_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pSa pSb pP0 pCfg pOut : BitVec 64} {sa sb : VkabSurfModel}
     {p0 : VkstRatPt3Model} {cfg : VkstNewtonCfgModel}
     {R_ro R_c : Mem 64 → Prop} {mR : Mem 64}
@@ -493,7 +495,7 @@ theorem vkst_arm64_newton_project_step_total
 /-- 4. Closed Arm64 `ByteSteps` total correctness & certified `CReal³` SSI chain soundness
 for `brep_vkst_march_ssi_segment`! -/
 theorem vkst_arm64_march_ssi_segment_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pSa pSb pCfg pPts pInfo : BitVec 64} {sa sb : VkabSurfModel} {cfg : VkstMarchCfgModel}
     {R_ro R_c : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -548,7 +550,7 @@ theorem vkst_arm64_march_ssi_segment_total
 /-- 5. Closed Arm64 `ByteSteps` total correctness & strict-ascending split soundness
 for `brep_vkst_detect_branch_and_split`! -/
 theorem vkst_arm64_detect_branch_and_split_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pSa pSb pInp pSplits pInfo ptsPtr plPtr : BitVec 64}
     {sa sb : VkabSurfModel} {nPts nPlanes outCap pad : Nat}
     {pts : List VkstRatPt3Model} {planes : List VkstPlaneModel}
@@ -622,7 +624,7 @@ theorem vkst_arm64_detect_branch_and_split_total
 /-- 6. Closed Arm64 `ByteSteps` total correctness & exact `CReal³` Hermite-to-Bezier soundness
 for `brep_vkst_fit_hermite_bezier_seg`! -/
 theorem vkst_arm64_fit_hermite_bezier_seg_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pInp pOut : BitVec 64} {inp : VkstHermiteInModel}
     {R_ro R_c : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -686,7 +688,7 @@ theorem vkst_arm64_fit_hermite_bezier_seg_total
 /-- 7. Concrete `X0 = 1#64` Plane∩Cylinder ellipse tangent witness on Arm64 `brepVkStImg.image`. -/
 theorem vkst_arm64_ellipse_tangent_witness :
     let res := (vkstSsiTangentEval witVkstTiltPlane witVkstCylZ5 witVkstEllPt).2
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState) (R_w : Mem 64 → Prop),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState) (R_w : Mem 64 → Prop),
       brepVkStImg.image.entry? "brep_vkst_ssi_tangent_q" = some off ∧
       off < brepVkStImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
@@ -722,7 +724,7 @@ theorem vkst_arm64_ellipse_tangent_witness :
 /-- 8. Concrete `X0 = 1#64` Steinmetz `CylX10 ∩ CylZ10` 4-step SSI march witness on Arm64. -/
 theorem vkst_arm64_steinmetz_march_witness :
     let (_, pts, info) := vkstMarchSsiEval witVkstCylX10 witVkstCylZ10 witVkstSteinmetzCfg
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState) (R_w : Mem 64 → Prop),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState) (R_w : Mem 64 → Prop),
       brepVkStImg.image.entry? "brep_vkst_march_ssi_segment" = some off ∧
       off < brepVkStImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧

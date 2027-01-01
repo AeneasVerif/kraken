@@ -22,6 +22,7 @@ namespace LeanQbe.T.Examples.LeanKernel.Accel.JitX64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.Native
 open LeanQbe.T.Examples.LeanKernel.Accel
+open Kraken.X64
 
 public section
 
@@ -129,7 +130,7 @@ theorem effects_all_mono {e : Effects} {P Q : MachineState → Prop}
   induction e with
   | done a => exact h a he
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact he
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact he
   | undefined _ ih => exact fun v => ih v (he v)
   | require_read_access _ _ ih | require_write_access _ _ ih
   | require_exec_access _ _ ih => exact ih () he

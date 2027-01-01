@@ -10,7 +10,7 @@ public section
 
 namespace LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.FrontDoor
 
-open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
+open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64 Kraken.AArch64
 
 @[expose] def _regs : Array armIsa.Reg := #[
   (XRegOrSp.reg (XReg.X1)), (XRegOrSp.reg (XReg.X0)), (XRegOrSp.reg (XReg.X5)),

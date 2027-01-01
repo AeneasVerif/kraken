@@ -30,6 +30,7 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Amd64.Native
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.JitWp
 open LeanQbe.T.Examples.LeanKernel.Accel.JitX64
+open Kraken.X64
 
 public section
 

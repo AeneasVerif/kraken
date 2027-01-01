@@ -11,7 +11,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Backtrack
 
-open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64 Kraken.X64
 
 @[expose] def _regs : Array x64Isa.Reg := #[
   Reg64.rbx, Reg64.rdi, Reg64.r12, Reg64.r14, Reg64.r15, Reg64.rbp, Reg64.rax, Reg64.rsi,
