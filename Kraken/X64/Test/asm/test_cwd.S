@@ -1,4 +1,4 @@
-# Test: cwd/cwtd, cdq/cltd, cqo/cqto sign-extension of RAX into RDX (flags preserved).
+# Test: cwd/cdq/cqo (and AT&T aliases cwtd/cltd/cqto) sign-extend rax into rdx without affecting flags
 std
 
 # End-to-end cqo + idivq (before flag-preserving checks below)
@@ -10,47 +10,49 @@ idivq %rcx
 movq %rax, %rsi
 movq %rdx, %rdi
 
-# 64-bit negative (cqo / cqto) with definite flags set via addq
+# cwd / cwtd: AX -> DX:AX, preserving RDX[63:16] and RAX
+movabsq $0xdeadbeef12348000, %rax
+movabsq $0xcafebabe11220000, %rdx
+cwd
+movq %rax, %r8
+movq %rdx, %r9
+
+movabsq $0xdeadbeefffff7fff, %rax
+movabsq $0xcafebabe1122ffff, %rdx
+cwtd
+movq %rdx, %r10
+
+# cdq / cltd: EAX -> EDX:EAX, zeroing RDX[63:32] while preserving RAX[63:32]
+movabsq $0xdeadbeef80001234, %rax
+movabsq $0xcafebabe00000000, %rdx
+cdq
+movq %rax, %r11
+movq %rdx, %r12
+
+movabsq $0xdeadbeef7fffffff, %rax
+movabsq $0xcafebabeffffffff, %rdx
+cltd
+movq %rdx, %r13
+
+# cqo / cqto: RAX -> RDX:RAX
 movabsq $0x8000000000000000, %rax
 movabsq $0x123456789abcdef0, %rdx
-addq $0, %rax                   # sets SF=1, ZF=0, PF=1, CF=0, OF=0, AF=0
 cqo
-movq %rdx, %r8
+movq %rdx, %r14
 
 movq $-1, %rax
 movq $42, %rdx
 cqto
-movq %rdx, %r9
-
-# 64-bit non-negative (cqo / cqto)
-movabsq $0x7fffffffffffffff, %rax
-movq $-1, %rdx
-cqo
-movq %rdx, %r10
+movq %rdx, %r15
 
 movq $0, %rax
 movq $-1, %rdx
+cqo
+movq %rdx, %rbx
+
+# Verify status and direction flags are preserved
+movb $0x80, %cl
+addb $0x80, %cl
+movabsq $0x7fffffffffffffff, %rax
+movq $-1, %rdx
 cqto
-movq %rdx, %r11
-
-# 32-bit cdq / cltd (zero-extends EDX into RDX, preserves flags)
-movl $0x80000000, %eax
-movabsq $0xfeedface00000000, %rdx
-cdq
-movq %rdx, %r12
-
-movl $0x7fffffff, %eax
-movabsq $0xfeedfacecafebeef, %rdx
-cltd
-movq %rdx, %r13
-
-# 16-bit cwd / cwtd (preserves upper 48 bits of RDX and flags)
-movw $0x8000, %ax
-movabsq $0x1122334455660000, %rdx
-cwd
-movq %rdx, %r14
-
-movw $0x7fff, %ax
-movabsq $0x112233445566ffff, %rdx
-cwtd
-movq %rdx, %r15

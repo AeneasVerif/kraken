@@ -33,7 +33,7 @@ theorem Owned.intro {w n : Nat} {a : BitVec w} {bs : List UInt8} {R : Mem w → 
     (h : m =⋆ Eq (bs.At a) ⋆ R) (hl : bs.length = n) : m =⋆ Owned n a ⋆ R :=
   ExtHashMap.sep_mono (fun _ hx => ⟨bs, hl, hx⟩) (fun _ h => h) h
 
-@[simp] theorem Owned.zero {w : Nat} (a : BitVec w) : Owned 0 a = emp := by
+@[simp, grind =] theorem Owned.zero {w : Nat} (a : BitVec w) : Owned 0 a = emp := by
   ext m; simp [Owned, emp, List.At]
 
 theorem Owned.split {w : Nat} (i j : Nat) (a : BitVec w) (h : i + j ≤ 2 ^ w) :

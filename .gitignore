@@ -30,3 +30,11 @@ examples/*/lake-manifest.json
 /LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/mbdff.v
 /LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/oss_replacements.v
 /LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/bio_bdma_netlist_wrapper.v
+# KrakenSDM bugfinder generated files & downloads
+/bugfinders/KrakenSDM/tool/sdm
+/bugfinders/KrakenSDM/tool/sdm-download.*
+/bugfinders/KrakenSDM/Generated
+
+# Intel SDE writes these into the directory it runs in (hw-diff.py --sde)
+sde-error.txt
+sde-align-checker-out.txt

@@ -7,6 +7,8 @@ meta import Lean.Elab.Deriving.ToExpr
 set_option genSizeOf false
 set_option genSizeOfSpec false
 
+namespace Kraken.AArch64
+
 public section
 
 /--
@@ -121,7 +123,7 @@ abbrev Label := String
 inductive ConstExpr
   | label (_ : Label)
   | int64 (_ : Int64)
-  | before_current_instruction | after_current_instruction
+  | after_current_instruction
   | add (_ _ : ConstExpr) | sub (_ _ : ConstExpr)
   | pg_hi21 (_ : ConstExpr)
   | lo12 (_ : ConstExpr)
@@ -381,19 +383,41 @@ instance : ToString PrefetchOp where
     | .pstl2keep => "pstl2keep" | .pstl2strm => "pstl2strm"
     | .pstl3keep => "pstl3keep" | .pstl3strm => "pstl3strm"
 
+/-- The option of `DMB` and `DSB`: a shareability domain (full system, inner, non- or outer
+shareable) and the accesses ordered (all, stores, loads). -/
+inductive BarrierOp
+  | sy | st | ld | ish | ishst | ishld | nsh | nshst | nshld | osh | oshst | oshld
+  deriving Repr, Hashable
+
+instance : ToString BarrierOp where
+  toString
+    | .sy => "sy"
+    | .st => "st"
+    | .ld => "ld"
+    | .ish => "ish"
+    | .ishst => "ishst"
+    | .ishld => "ishld"
+    | .nsh => "nsh"
+    | .nshst => "nshst"
+    | .nshld => "nshld"
+    | .osh => "osh"
+    | .oshst => "oshst"
+    | .oshld => "oshld"
+
 @[expose] section
 deriving instance DecidableEq for
   ConstExpr, RegOrSpW, RegOrZrW, ExtendType, MemExtendType, ExtendAmount,
   MemExtendAmount, ShiftType, ImmShift, MovShift, Index, Extend, MemExtend,
   ExtRegExpr, MemExtRegExpr, ImmExpr, ShiftRegExpr, ImmAddrExpr, LitAddrExpr,
   LitPoolExpr, AddrOff, Literal, AddrExpr, UnscaledAddrExpr, AddrOrLit,
-  ExtOrImmReg, PrefetchOp
+  ExtOrImmReg, PrefetchOp, BarrierOp
 deriving instance BEq for
   MemWidth, RegWidth, XReg, XRegOrSp, XRegOrXzr, RegOrSp, RegOrZr, ConstExpr,
   ExtendType, MemExtendType, ExtendAmount, MemExtendAmount, ShiftType, ImmShift,
   MovShift, Index, Extend, MemExtend, ExtRegExpr, MemExtRegExpr, ImmExpr,
   ShiftRegExpr, ImmAddrExpr, LitAddrExpr, LitPoolExpr, CondCode, AddrOff,
-  Literal, AddrExpr, UnscaledAddrExpr, AddrOrLit, ExtOrImmReg, PrefetchOp
+  Literal, AddrExpr, UnscaledAddrExpr, AddrOrLit, ExtOrImmReg, PrefetchOp,
+  BarrierOp
 end
 
 set_option genInjectivity false
@@ -520,6 +544,10 @@ inductive Operation : RegWidth → Type
   -- Misc.
   | NOP {w} : Operation w
   | PRFM (prfop : PrefetchOp) (addr : AddrExpr) : Operation .W64
+  -- Barriers: no-ops on a single thread
+  | DMB (op : BarrierOp) : Operation .W64
+  | DSB (op : BarrierOp) : Operation .W64
+  | ISB : Operation .W64
   deriving Repr, Hashable
 
 inductive OpField (w : RegWidth) where
@@ -528,6 +556,7 @@ inductive OpField (w : RegWidth) where
   | addr (_ : AddrExpr) | unscaled (_ : UnscaledAddrExpr) | addrLit (_ : AddrOrLit)
   | extImm (_ : ExtOrImmReg) | shiftReg (_ : ShiftRegExpr w) | const (_ : ConstExpr)
   | nat (_ : Nat) | movShift (_ : MovShift w) | cc (_ : CondCode) | prf (_ : PrefetchOp)
+  | barrier (_ : BarrierOp)
 
 @[expose] section
 deriving instance DecidableEq for OpField
@@ -628,6 +657,9 @@ end
   | .TBNZ a b c => (91, [.regZr a, .nat b, .const c])
   | .NOP => (92, [])
   | .PRFM a b => (93, [.prf a, .addr b])
+  | .DMB a => (94, [.barrier a])
+  | .DSB a => (95, [.barrier a])
+  | .ISB => (96, [])
 
 private noncomputable def Operation.onW32 (w : RegWidth)
     (f : List (OpField .W32) → Option (Operation .W32)) :
@@ -742,7 +774,10 @@ private noncomputable def Operation.decoders (w : RegWidth) :
   fun | [.regZr a, .nat b, .const c] => some (.TBZ a b c) | _ => none,
   fun | [.regZr a, .nat b, .const c] => some (.TBNZ a b c) | _ => none,
   fun | [] => some (.NOP) | _ => none,
-  Operation.onW64 w (fun | [.prf a, .addr b] => some (.PRFM a b) | _ => none)
+  Operation.onW64 w (fun | [.prf a, .addr b] => some (.PRFM a b) | _ => none),
+  Operation.onW64 w (fun | [.barrier a] => some (.DMB a) | _ => none),
+  Operation.onW64 w (fun | [.barrier a] => some (.DSB a) | _ => none),
+  Operation.onW64 w (fun | [] => some (.ISB) | _ => none)
 ]
 
 private noncomputable def Operation.decode (w : RegWidth) (p : Nat × List (OpField w)) :
@@ -957,7 +992,10 @@ deriving instance Lean.ToExpr for UnscaledAddrExpr
 deriving instance Lean.ToExpr for AddrOrLit
 deriving instance Lean.ToExpr for ExtOrImmReg
 deriving instance Lean.ToExpr for PrefetchOp
+deriving instance Lean.ToExpr for BarrierOp
 deriving instance Lean.ToExpr for Operation
 deriving instance Lean.ToExpr for Instr
 
 end
+
+end Kraken.AArch64
