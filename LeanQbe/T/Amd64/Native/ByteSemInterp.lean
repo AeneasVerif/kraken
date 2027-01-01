@@ -18,6 +18,7 @@ namespace LeanQbe.T.Amd64.Native
 
 open Std
 open Kraken (Labels NondetSupportingType)
+open Kraken.X64
 open LeanQbe.T
 open LeanQbe.T.Amd64.AsmV2
 
@@ -513,7 +514,7 @@ private theorem decodeToKrakenCore_jcc (cc : CondCode) (x : XedDecodedInst)
       else none := by
   cases cc <;> rfl
 
-private def DecBodyOk (L : Labels) (x : XedDecodedInst) (ins : _root_.Instr)
+private def DecBodyOk (L : Labels) (x : XedDecodedInst) (ins : Instr)
     (pc : Int64) (sz : Nat) : Prop :=
   iclassUsesF3 x.iclass = xedUsesF3 ins ∧
   ∃ dec : DecodedX64Step, decodeToKrakenBody x = some dec ∧ dec.len = sz ∧
@@ -1019,7 +1020,7 @@ private theorem decRorx (L : Labels) {x : XedDecodedInst} {pc : Int64} {w : Widt
   obtain ⟨s', hs', hsa⟩ := decodeFixedRmW?_of_matches hc1.1 hc1.2 hs
   have hceq : (Int64.ofNat n.toNat : Int64) = @ConstExpr.interp! L c p := by
     rw [@evalConstInt_interp L p c n hev, int64_ofNat_toNat_eq h0]
-  let ins : _root_.Instr :=
+  let ins : Instr :=
     .regular .W64 w (.rorx (.low r0 w) s' (.int64 (Int64.ofNat n.toNat)))
   refine ⟨by rw [hic]; rfl, { len := x.len, instr := ins }, ?_, rfl,
     fun st next _ => instr_regular_congr _ L (by
@@ -1064,21 +1065,22 @@ private theorem decMulx (L : Labels) {x : XedDecodedInst} {pc : Int64} {w : Widt
   rw [hr1]; change ((decodeRegW? w nm1 >>= _) >>= guardDirClean) = _
   rw [decodeRegW?_of_matches hm1, hs']; rfl
 
-private theorem decNop (L : Labels) {x : XedDecodedInst} {pc : Int64} (len : Nat)
+private theorem decNop (L : Labels) {x : XedDecodedInst} {pc : Int64} {aw w : Width} (len : Nat)
     (h1 : 1 ≤ len) (h9 : len ≤ 9) (hlenEq : x.len = len) (hic : x.iclass = "NOP")
     (hlo : len ≤ 2 → x.ops.filter (fun o => o.vis != "SUPP") = [])
     (hhi : 3 ≤ len → ∃ o0 : XedDecOp, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧
       o0.mem?.isSome = true) :
-    DecBodyOk L x (.regular .W64 .W64 (.nop len)) pc x.len := by
-  refine ⟨by rw [hic]; rfl,
-    { len := x.len, instr := .regular .W64 .W64 (.nop x.len) }, ?_, rfl,
+    DecBodyOk L x (.regular aw w .nop) pc x.len := by
+  let p := nopWidths x.len
+  refine ⟨by rw [hic]; cases aw <;> cases w <;> rfl,
+    { len := x.len, instr := .regular p.1 p.2 .nop }, ?_, rfl,
     fun _ _ _ => rfl⟩
   delta decodeToKrakenBody; rw [hic]
   by_cases h2 : len ≤ 2
   · rw [hlo h2]
     change ((if decide (1 ≤ x.len) && decide (x.len ≤ 9) &&
         (if x.len ≤ 2 then true else false) then
-        some { len := x.len, instr := .regular .W64 .W64 (.nop x.len) }
+        some { len := x.len, instr := .regular p.1 p.2 .nop }
       else none) >>= guardDirClean) = _
     rw [hlenEq, decide_eq_true h1, decide_eq_true h9, ite_eq_left h2]; rfl
   · have h3 : 3 ≤ len := Nat.succ_le_of_lt (Nat.lt_of_not_le h2)
@@ -1086,12 +1088,12 @@ private theorem decNop (L : Labels) {x : XedDecodedInst} {pc : Int64} (len : Nat
     rw [hops]
     change ((if decide (1 ≤ x.len) && decide (x.len ≤ 9) &&
         (if x.len ≤ 2 then false else o0.mem?.isSome) then
-        some { len := x.len, instr := .regular .W64 .W64 (.nop x.len) }
+        some { len := x.len, instr := .regular p.1 p.2 .nop }
       else none) >>= guardDirClean) = _
     rw [hlenEq, decide_eq_true h1, decide_eq_true h9, ite_eq_right h2, hm0]; rfl
 
 private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedInst}
-    {ins : _root_.Instr} {pc : Int64} {sz : Nat} (hc : XedOpsClean x.ops)
+    {ins : Instr} {pc : Int64} {sz : Nat} (hc : XedOpsClean x.ops)
     (hno : noBareRelLabelInstr ins = true) (hm : XedMatchesKraken x ins pc sz L.label!) :
     DecBodyOk L x ins pc sz := by
   have hmOrig := hm
@@ -1103,7 +1105,15 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
       dec, (decodeToKrakenBody_avx hicMem).trans hbody, hlen, hinterp⟩
   | regular az w op =>
     cases az with
-    | W16 | W32 | W8 => cases hm
+    | W16 | W32 | W8 =>
+      cases op with
+      | nop =>
+        cases w <;> first
+          | exact False.elim hm
+          | (rcases hm with ⟨h1, h9, hlenEq, hic, hlo, hhi⟩
+             exact decNop L _ h1 h9 hlenEq hic (fun h => (hlo h).1)
+               (fun h => let ⟨o0, _, ho, hm0, _⟩ := hhi h; ⟨o0, ho, by rw [hm0]; rfl⟩))
+      | _ => cases hm
     | W64 =>
       let p : Std.Rco Int64 := ⟨pc, pc + Int64.ofNat x.len⟩
       cases op with
@@ -1282,14 +1292,17 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
             some { len := x.len, instr := .regular .W64 .W64 (.prefetch .t1 a1) }) >>=
               guardDirClean) = _
           delta decodeMem?; rw [hmem]; dsimp only [Option.bind]; rw [ha']; rfl
-      | nop len =>
-        rcases hm with ⟨rfl, h1, h9, hlenEq, hic, hlo, hhi⟩
-        exact decNop L len h1 h9 hlenEq hic (fun h => (hlo h).1)
-          (fun h => let ⟨o0, _, ho, hm0, _⟩ := hhi h; ⟨o0, ho, by rw [hm0]; rfl⟩)
-      | movs _ | stos _ | cld | std | rcr _ _ | rcl _ _ | nopalign _ _
-      | bsr _ _ | btc _ _ | xchg _ _ => cases hm
+      | nop =>
+        cases w <;> (
+          rcases hm with ⟨h1, h9, hlenEq, hic, hlo, hhi⟩
+          exact decNop L _ h1 h9 hlenEq hic (fun h => (hlo h).1)
+            (fun h => let ⟨o0, _, ho, hm0, _⟩ := hhi h; ⟨o0, ho, by rw [hm0]; rfl⟩))
+      | movs _ | stos _ | cld | std | cbw | cwd | rcr _ _ | rcl _ _
+      | movbe _ _ | bsf _ _ | bsr _ _ | bt _ _ | bts _ _ | btr _ _ | btc _ _ | xchg _ _
+      | andn _ _ _ | bextr _ _ _ | blsi _ _ | blsmsk _ _ | blsr _ _ | bzhi _ _ _
+      | pdep _ _ _ | pext _ _ _ | jrcxz _ | loop _ _ => cases hm
 
-private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {ins : _root_.Instr}
+private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {ins : Instr}
     {pc : Int64} {sz : Nat} (hc : XedOpsClean x.ops) (hno : noBareRelLabelInstr ins = true)
     (hm : XedMatchesKraken x ins pc sz L.label!) :
     ∃ dec : DecodedX64Step, decodeToKraken x = some dec ∧ dec.len = sz ∧
@@ -1324,7 +1337,7 @@ public theorem dirClean_of_decodeToKraken {x : XedDecodedInst} {dec : DecodedX64
 /-- Constructive decoder completeness & semantic equivalence against
 `XedKrakenDecodeRel` (`<= std3`). -/
 public theorem decodeToKraken_of_decodeRel (L : Labels) {bs : List UInt8} {sz : Nat}
-    {ins : _root_.Instr} {pc : Int64} (hno : noBareRelLabelInstr ins = true)
+    {ins : Instr} {pc : Int64} (hno : noBareRelLabelInstr ins = true)
     (hrel : XedKrakenDecodeRel bs sz ins pc L.label!) :
     ∃ (x : XedDecodedInst) (dec : DecodedX64Step),
       decodeXed? (ByteArray.mk bs.toArray) = some x ∧ decodeToKraken x = some dec ∧
@@ -1340,7 +1353,7 @@ public theorem decodeToKraken_of_decodeRel (L : Labels) {bs : List UInt8} {sz : 
 step semantics `@Instr.interp` are uniquely determined across all `XedKrakenDecodeRel` derivations
 with `noBareRelLabelInstr`. -/
 public theorem xedKrakenDecodeRel_deterministic {bs : List UInt8} {sz₁ sz₂ : Nat}
-    {ins₁ ins₂ : _root_.Instr} {pc : Int64} {labels₁ labels₂ : Kraken.Label → Int64}
+    {ins₁ ins₂ : Instr} {pc : Int64} {labels₁ labels₂ : Kraken.Label → Int64}
     (hno₁ : noBareRelLabelInstr ins₁ = true) (hno₂ : noBareRelLabelInstr ins₂ = true)
     (h₁ : XedKrakenDecodeRel bs sz₁ ins₁ pc labels₁)
     (h₂ : XedKrakenDecodeRel bs sz₂ ins₂ pc labels₂) :

@@ -36,6 +36,8 @@ public section
 
 namespace LeanQbe.T.Amd64
 
+open Kraken.X64
+
 /-! ## 1. Width, register, immediate, and addressing helpers -/
 
 /-- Supported scalar bit widths (`[8, 16, 32, 64]`). -/
@@ -956,21 +958,12 @@ scratch-free `sbb` / `setcc + neg` idioms for `{-1, 0, 1}` bitmask selects (`mas
         fun cb => some (moviI rd (ca.setWidth 64) :: regImm rd cb)
 
 /-- Shared `adc -> add` / `sbb -> sub` rewriter when carry/borrow-in is `.imm false`. -/
-@[expose] def mapAdcSbbI (isSbb : Bool) (ins : Instr) : Instr :=
-  Instr.casesOn ins
-    (fun aw w op =>
-      let n1 {α : Type} (_ : α) : Option (Operation w) := none
-      let n2 {α β : Type} (_ : α) (_ : β) : Option (Operation w) := none
-      let n3 {α β γ : Type} (_ : α) (_ : β) (_ : γ) : Option (Operation w) := none
-      let mapped : Option (Operation w) :=
-        @Operation.casesOn w (fun _ => Option (Operation w)) op
-          n2 (fun {_} _ _ => none) (fun {_} _ _ => none) n1 n1 n2 n3 n1 n1 n2 n2
-          (fun dst src => if isSbb then none else some (.add dst src))
-          n2 n2 n1 n1 n1 n2 (fun dst src => if isSbb then some (.sub dst src) else none)
-          n2 n1 n3 n1 n3 n1 n1 n2 n2 n1 n2 n2 n2 n2 n2 n3 n3
-          n2 n2 n2 n2 n1 n2 n2 n2 n2 n2 n2 n3 n3 n3 n3 none none n2 n1 n1 none n1 n2 n2
-      Option.casesOn mapped (.regular aw w op) (.regular aw w))
-    (fun aw w op => .avx aw w op)
+@[expose] def mapAdcSbbI (isSbb : Bool) : Instr → Instr
+  | .regular aw w (.adc dst src) =>
+    if isSbb then .regular aw w (.adc dst src) else .regular aw w (.add dst src)
+  | .regular aw w (.sbb dst src) =>
+    if isSbb then .regular aw w (.sub dst src) else .regular aw w (.sbb dst src)
+  | ins => ins
 
 /-- Rewrite `adc` instructions to plain `add` (used when `addc` carry-in is `.imm false`). -/
 @[expose] def adcToAddI (ins : Instr) : Instr := mapAdcSbbI false ins

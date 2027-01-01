@@ -38,6 +38,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Fn3RealFnPtrX64Test
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm LeanQbe.T.AsmV2.Elf64Sound
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.Native LeanQbe.T.Amd64.AsmV2
@@ -58,14 +59,14 @@ private def x64Fn3Hints : List x64Isa.Hints :=
     let hs := fn3_module.fns.map fun f => Spill.hints x64Isa f []
     return Lean.toExpr hs
 
-private def x64Fn3Raw : List _root_.Directive × List (Sym × Nat) :=
+private def x64Fn3Raw : List Kraken.X64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleGenDirectAux fn3Ctx x64Isa x64Isa.frame.raBytes [] [] 0
         fn3_module.fns x64Fn3Hints with
     | .ok p => return Lean.toExpr p
     | .error e => throwError "x64Fn3Raw compile failed: {e}"
 
-private def x64Fn3Code : List _root_.Directive := x64Fn3Raw.1
+private def x64Fn3Code : List Kraken.X64.Directive := x64Fn3Raw.1
 private def x64Fn3Bounds : List (Sym × Nat) := x64Fn3Raw.2
 
 private def x64Fn3Cert : DirectCertGen x64Target fn3Ctx fn3_module [] [] 0 2048 :=
@@ -164,7 +165,7 @@ private def x64CtHints : List x64Isa.Hints :=
     let hs := fn3ct_module.fns.map fun f => Spill.hints x64Isa f []
     return Lean.toExpr hs
 
-private def x64CtCode : List _root_.Directive :=
+private def x64CtCode : List Kraken.X64.Directive :=
   by_elab
     match compileModuleGenDirectAux ctCtx x64Isa x64Isa.frame.raBytes [] [] 0
         fn3ct_module.fns x64CtHints with

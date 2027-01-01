@@ -45,6 +45,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Arm64NativeRealizeTest
 
+open Kraken.AArch64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Native
 open LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
@@ -123,7 +124,7 @@ def incPost : NativePost := fun ins obs => obs.rc = BitVec.ofNat 64 (ins.getD 0 
 theorem inc_spec : QbeCallSpec certUnit "inc" incAbi (nativeArenaDom incAbi) incPost := by
   refine ⟨fnInc.body, List.mem_cons_self, by decide, fun _ h => h,
     fun ins hdom inBufs scrBufs hin hscr _ _ m hm => ?_⟩
-  have hpos : 0 < ins.size := size_pos_of_len0 (by simp [incAbi, NativeAbi.ofArgs]) hdom
+  have hpos : 0 < ins.size := size_pos_of_len0 (List.mem_cons_of_mem _ List.mem_cons_self) hdom
   have hb := snd_getD_of_matches hin hpos
   obtain ⟨hlen, hget⟩ := hscr
   rcases scrBufs with _ | ⟨⟨p, b⟩, _ | ⟨_, _⟩⟩
@@ -148,7 +149,7 @@ def incProc : NativeProc :=
 
 /-- The assembler equation for the certificate's code: the one hypothesis the image validator
 closes by kernel evaluation. -/
-abbrev Built (code : _root_.Program) (img : CodeImage) : Prop :=
+abbrev Built (code : Kraken.AArch64.Program) (img : CodeImage) : Prop :=
   assembleArm64CodeImage {} certExports code = .ok img
 
 theorem armCert_abiClean : abiClean armCert.code = true := by t_kernel_rfl

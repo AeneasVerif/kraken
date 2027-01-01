@@ -27,14 +27,15 @@ namespace LeanQbe.T.Arm64.AsmV2.NativeBridge
 
 open Std
 open Kraken (Labels Layout)
+open Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Arm64
 open LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Native
 
-/-- Canonical 64-bit NOP `_root_.Instr` (`{ width := .W64, op := .NOP }`). -/
-public abbrev arm64NopInstr : _root_.Instr := ⟨.W64, .NOP⟩
+/-- Canonical 64-bit NOP `Instr` (`{ width := .W64, op := .NOP }`). -/
+public abbrev arm64NopInstr : Instr := ⟨.W64, .NOP⟩
 
 /-- Decode the first 4 little-endian bytes of `bs` into a 32-bit A64 instruction word. -/
 @[expose] public def armDecodeWordList (bs : List UInt8) : Option (BitVec 32) :=
@@ -49,7 +50,7 @@ public abbrev arm64NopInstr : _root_.Instr := ⟨.W64, .NOP⟩
 image-relative label offsets, and the image-relative offsets of literal-pool constants. -/
 public abbrev Arm64V2DecodeRel : Type :=
   Int64 → (String → Option Nat) → (UInt64 → Option Nat) →
-    LeanQbe.T.Asm.DecodeRelType _root_.Instr
+    LeanQbe.T.Asm.DecodeRelType Instr
 
 /-- **Internal / Claims-compatibility-only** unaligned external-ISA decode relation grounded in
 the `148` official Arm `ISA_A64_xml` `<regdiagram>` rows (`ArmXmlSpec.decodeWord`) and
@@ -87,7 +88,7 @@ resolution is hardware-sound. -/
       (∀ sym off, labelsNat sym = some off → labels sym = baseAddr + Int64.ofNat off) ∧
       ArmMatchesKrakenPage dec ins pcOff labelsNat poolAddr
 
-private theorem noPageRelInstr_of_add_adrp {ins : _root_.Instr}
+private theorem noPageRelInstr_of_add_adrp {ins : Instr}
     (hAdd : ∀ {w} rd rn rhs, ins = ⟨w, .ADD_e rd rn rhs⟩ →
       noPageRelInstr ⟨w, .ADD_e rd rn rhs⟩ = true)
     (hAdrp : ∀ dst tgt, ins = ⟨.W64, .ADRP dst tgt⟩ →
@@ -119,14 +120,15 @@ private theorem noPageRelInstr_of_add_adrp {ins : _root_.Instr}
     (fun dst tgt h => hAdrp dst tgt h)
     (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
     (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ => rfl) (fun _ _ _ => rfl) rfl
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ => rfl) (fun _ _ _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) rfl
 
 /-- Any instruction accepted by `encodeInstr` with `resolvePage? := none` avoids 4 KiB
 page-relative label resolution (`ADRP (.label _)` and `ADD :lo12:(.label _)`). -/
 public theorem noPageRelInstr_of_encodeInstr_none
     {resolveLabel : String → Except String Int}
     {resolvePool : ConstExpr → Except String Int}
-    {ins : _root_.Instr} {w : BitVec 32}
+    {ins : Instr} {w : BitVec 32}
     (h : encodeInstr resolveLabel resolvePool ins none = .ok w) :
     noPageRelInstr ins = true :=
   noPageRelInstr_of_add_adrp
@@ -151,7 +153,7 @@ public theorem noPageRelInstr_of_encodeInstr_none
 /-- Any instruction satisfying non-page-relative `ArmMatchesKraken` satisfies
 `noPageRelInstr ins = true`. -/
 public theorem noPageRelInstr_of_armMatchesKraken
-    {dec : ArmXmlDecoded} {ins : _root_.Instr} {pc : Nat}
+    {dec : ArmXmlDecoded} {ins : Instr} {pc : Nat}
     {labels : String → Option Nat} {poolAddr : UInt64 → Option Nat}
     (h : ArmMatchesKraken dec ins pc labels poolAddr) :
     noPageRelInstr ins = true :=
@@ -178,7 +180,7 @@ public theorem noPageRelInstr_of_armMatchesKraken
 `ArmXmlKrakenNoPageDecodeRel`. -/
 public theorem ArmXmlKrakenNoPageDecodeRel_of_decodeRel
     {baseAddr : Int64} {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
-    {bs : List UInt8} {sz : Nat} {ins : _root_.Instr} {pc : Int64}
+    {bs : List UInt8} {sz : Nat} {ins : Instr} {pc : Int64}
     {labels : Kraken.Label → Int64}
     (hbase4 : baseAddr.toUInt64.toNat % 4 = 0)
     (h : ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr bs sz ins pc labels) :
@@ -191,7 +193,7 @@ public theorem ArmXmlKrakenNoPageDecodeRel_of_decodeRel
 public theorem ArmXmlKrakenNoPageDecodeRel_rejects_unaligned
     {baseAddr : Int64} (hne : baseAddr.toUInt64.toNat % 4 ≠ 0)
     (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat)
-    (bs : List UInt8) (sz : Nat) (ins : _root_.Instr) (pc : Int64)
+    (bs : List UInt8) (sz : Nat) (ins : Instr) (pc : Int64)
     (labels : Kraken.Label → Int64) :
     ¬ ArmXmlKrakenNoPageDecodeRel baseAddr labelsNat poolAddr bs sz ins pc labels :=
   fun h => hne h.1
@@ -209,20 +211,20 @@ eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
 
 /-- Constant 4-byte-per-instruction `Kraken.LayoutSpec` for AArch64 starting at `baseAddr`. -/
 @[expose, instance_reducible] public def mkArm64V2Layout (baseAddr : Int64) :
-    Kraken.LayoutSpec _root_.Instr ConstExpr where
+    Kraken.LayoutSpec Instr ConstExpr where
   start := baseAddr
   instrSize := fun _ => 4
   instrSize_pos := fun _ => Nat.succ_pos 3
 
 /-- Construct a Kraken AArch64 `_root_.Host` from `prog`, `layout`, and `< 2^64` byte bound. -/
-@[reducible, expose] public def mkArm64V2Host (prog : _root_.Program)
-    (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
+@[reducible, expose] public def mkArm64V2Host (prog : Program)
+    (layout : Kraken.LayoutSpec Instr ConstExpr)
     (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) :
     _root_.Host :=
   _root_.Host.ofLayout prog layout hsmall
 
 /-- Label lookup function extracted from a Kraken AArch64 `Executable`. -/
-@[expose] public def arm64LabelsOf (exe : _root_.Executable) : Kraken.Label → Int64 :=
+@[expose] public def arm64LabelsOf (exe : Executable) : Kraken.Label → Int64 :=
   (Kraken.Executable.labels exe).label!
 
 /-- Encode one 32-bit word as 4 little-endian bytes. -/
@@ -234,7 +236,7 @@ eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
   pushU64LE .empty v
 
 /-- Expand `RelaxChoices` NOP padding before each label in `dirs`. -/
-public def expandArm64Nops (choices : RelaxChoices) (dirs : _root_.Program) : _root_.Program :=
+public def expandArm64Nops (choices : RelaxChoices) (dirs : Program) : Program :=
   List.casesOn dirs [] fun d rest =>
     Kraken.Directive.casesOn d
       (fun _ => d :: expandArm64Nops choices rest)
@@ -242,18 +244,21 @@ public def expandArm64Nops (choices : RelaxChoices) (dirs : _root_.Program) : _r
         .label l :: expandArm64Nops choices rest)
       (fun _ => d :: expandArm64Nops choices rest)
       (fun _ _ => d :: expandArm64Nops choices rest)
+      (fun _ _ => d :: expandArm64Nops choices rest)
+      (fun _ => d :: expandArm64Nops choices rest)
+      (fun _ => d :: expandArm64Nops choices rest)
 
 /-- Alignment pad + deduplicated 8-byte literal-pool tail directives for `ablob`. -/
-@[expose] public def arm64PoolTailDirs (ablob : Arm64CodeBlob) : _root_.Program :=
+@[expose] public def arm64PoolTailDirs (ablob : Arm64CodeBlob) : Program :=
   (if ablob.needPadWord then [.byteArray (u32ToLEBytes 0#32)] else []) ++
   ablob.poolEntries.map fun v => .byteArray (u64ToLEBytes v)
 
 /-- Full assembled AArch64 Kraken `Program` matching `ablob.bytes` byte-for-byte. -/
-@[expose] public def arm64AssembledProg (choices : RelaxChoices) (dirs : _root_.Program)
-    (ablob : Arm64CodeBlob) : _root_.Program :=
+@[expose] public def arm64AssembledProg (choices : RelaxChoices) (dirs : Program)
+    (ablob : Arm64CodeBlob) : Program :=
   expandArm64Nops choices dirs ++ arm64PoolTailDirs ablob
 
-public theorem expandArm64Nops_default (dirs : _root_.Program) :
+public theorem expandArm64Nops_default (dirs : Program) :
     expandArm64Nops {} dirs = dirs := by
   induction dirs with
   | nil => exact (List.append_nil _).symm
@@ -272,6 +277,15 @@ public theorem expandArm64Nops_default (dirs : _root_.Program) :
     | word n e =>
       change Kraken.Directive.word n e :: expandArm64Nops {} rest = .word n e :: rest
       exact congrArg (.word n e :: ·) ih
+    | align a p =>
+      change Kraken.Directive.align a p :: expandArm64Nops {} rest = .align a p :: rest
+      exact congrArg (.align a p :: ·) ih
+    | nop sz =>
+      change Kraken.Directive.nop sz :: expandArm64Nops {} rest = .nop sz :: rest
+      exact congrArg (.nop sz :: ·) ih
+    | nops n =>
+      change Kraken.Directive.nops n :: expandArm64Nops {} rest = .nops n :: rest
+      exact congrArg (.nops n :: ·) ih
 
 private def lookupEntryAux (lbls : List (String × Nat)) (g : String) :
     Except String (String × Nat) :=
@@ -282,7 +296,7 @@ private def lookupEntryAux (lbls : List (String × Nat)) (g : String) :
 /-- Build a validated, relocation-free AArch64 `CodeImage` directly from `dirs` via
 `Arm64/AsmV2` (`assembleArm64`, grounded in 148 official Arm `ISA_A64_xml` rows, zero ELF). -/
 public def assembleArm64CodeImage (choices : RelaxChoices) (globals : List String)
-    (dirs : _root_.Program) : Except String CodeImage := do
+    (dirs : Program) : Except String CodeImage := do
   let ablob ← assembleArm64 dirs choices
   if !(ablob.bytes.size < 2 ^ 63) then
     throw "assembleArm64CodeImage: code image exceeds 2^63 bytes"
@@ -309,7 +323,7 @@ private theorem mapM_entries_mem {lbls : List (String × Nat)} :
         exact (List.mem_cons.mp hm).elim (fun he => he ▸ hget) (mapM_entries_mem gs tl htl e)
 
 public theorem assembleArm64CodeImage_spec (choices : RelaxChoices) (globals : List String)
-    (dirs : _root_.Program) (img : CodeImage)
+    (dirs : Program) (img : CodeImage)
     (h : assembleArm64CodeImage choices globals dirs = .ok img) :
     ∃ (ablob : Arm64CodeBlob),
       assembleArm64 dirs choices = .ok ablob ∧
@@ -382,7 +396,7 @@ private theorem u32ToLEBytes_size (w : BitVec 32) : (u32ToLEBytes w).size = 4 :=
 private theorem u64ToLEBytes_size (v : UInt64) : (u64ToLEBytes v).size = 8 :=
   size_pushU64LE .empty v
 
-private theorem assembleArm64_inv {dirs : _root_.Program} {choices : RelaxChoices}
+private theorem assembleArm64_inv {dirs : Program} {choices : RelaxChoices}
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob) :
     ∃ (st : Pass1State) (codeBuf : ByteArray),
       pass1Aux choices dirs {} = .ok st ∧
@@ -454,7 +468,7 @@ private theorem armDecodeWordList_of_readU32LE (bs : ByteArray) (off : Nat)
   dsimp only [List.cons_append, List.nil_append, armDecodeWordList, readU32LE, byteAt]
   simp only [hlt0, hlt1, hlt2, hlt3, ↓reduceDIte]
 
-private theorem expandArm64Nops_definedLabels (choices : RelaxChoices) (dirs : _root_.Program) :
+private theorem expandArm64Nops_definedLabels (choices : RelaxChoices) (dirs : Program) :
     _root_.Program.definedLabels (expandArm64Nops choices dirs) =
       _root_.Program.definedLabels dirs := by
   induction dirs with
@@ -474,7 +488,7 @@ private theorem expandArm64Nops_definedLabels (choices : RelaxChoices) (dirs : _
       change _root_.Program.definedLabels (List.replicate _ _) ++
           l :: _root_.Program.definedLabels (expandArm64Nops choices rest) = _
       rw [hfn, List.nil_append, ih]
-    | instr _ | byteArray _ | word _ _ =>
+    | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
       change _root_.Program.definedLabels (expandArm64Nops choices rest) =
         _root_.Program.definedLabels rest
       exact ih
@@ -496,7 +510,7 @@ private theorem arm64PoolTailDirs_definedLabels (ablob : Arm64CodeBlob) :
   rw [h1, h2]; rfl
 
 private theorem arm64AssembledProg_definedLabels_eq (choices : RelaxChoices)
-    (dirs : _root_.Program) (ablob : Arm64CodeBlob) :
+    (dirs : Program) (ablob : Arm64CodeBlob) :
     _root_.Program.definedLabels (arm64AssembledProg choices dirs ablob) =
       _root_.Program.definedLabels dirs := by
   change List.filterMap _ (_ ++ _) = _
@@ -506,19 +520,20 @@ private theorem arm64AssembledProg_definedLabels_eq (choices : RelaxChoices)
   rw [expandArm64Nops_definedLabels, arm64PoolTailDirs_definedLabels, List.append_nil]
 
 /-- Uniform byte size of each AArch64 `Directive` under `mkArm64V2Layout`. -/
-@[expose] public def arm64DirSize : _root_.Directive → Nat :=
+@[expose] public def arm64DirSize : Directive → Nat :=
   fun d => Kraken.Directive.casesOn d (fun _ => 4) (fun _ => 0) ByteArray.size (fun n _ => n)
+    (fun _ _ => 0) (fun _ => 4) (fun n => n)
 
-private theorem arm64V2Layout_size_eq (baseAddr : Int64) (d : _root_.Directive) (i : Nat) :
+private theorem arm64V2Layout_size_eq (baseAddr : Int64) (d : Directive) (i : Nat) :
     (mkArm64V2Layout baseAddr).size d i = arm64DirSize d := by
   cases d <;> rfl
 
 private theorem arm64V2Layout_mapIdx_map_size (baseAddr : Int64) :
-    ∀ (p : _root_.Program) (s : Nat),
+    ∀ (p : Program) (s : Nat),
       (p.mapIdx fun i d =>
         ({ directive := d
            size := (mkArm64V2Layout baseAddr).size d (s + i) } :
-          Kraken.Sized _root_.Directive)).map (·.size) = p.map arm64DirSize
+          Kraken.Sized Directive)).map (·.size) = p.map arm64DirSize
   | [], _ => rfl
   | d :: rest, s => by
     simp only [List.mapIdx_cons, List.map_cons]
@@ -527,7 +542,7 @@ private theorem arm64V2Layout_mapIdx_map_size (baseAddr : Int64) :
     · simpa only [Nat.add_assoc, Nat.add_comm 1, Nat.add_left_comm] using
         arm64V2Layout_mapIdx_map_size baseAddr rest (s + 1)
 
-public theorem arm64V2Layout_sizeBefore_eq_sum (baseAddr : Int64) (p : _root_.Program)
+public theorem arm64V2Layout_sizeBefore_eq_sum (baseAddr : Int64) (p : Program)
     (k : Nat) :
     ((mkArm64V2Layout baseAddr).apply p).sizeBefore k =
       ((p.take k).map arm64DirSize).sum := by
@@ -545,7 +560,7 @@ private theorem replicate_nop_dirSize_sum :
       Nat.mul_succ, Nat.add_comm]; rfl
 
 private theorem pass1Aux_spec (choices : RelaxChoices) :
-    ∀ (dirs : _root_.Program) (st st' : Pass1State),
+    ∀ (dirs : Program) (st st' : Pass1State),
       pass1Aux choices dirs st = .ok st' →
       st'.labelsRev.reverse.map Prod.fst =
         st.labelsRev.reverse.map Prod.fst ++ _root_.Program.definedLabels dirs ∧
@@ -608,9 +623,9 @@ private theorem pass1Aux_spec (choices : RelaxChoices) :
           | true => rw [hpm] at h; simp only [↓reduceIte] at h; exact hpc h rfl rfl
           | false =>
             rw [hpm] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h; exact hpc h rfl rfl
-    | byteArray _ | word _ _ => cases h
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h
 
-private theorem assembleArm64_definedLabels_nodup {dirs : _root_.Program} {choices : RelaxChoices}
+private theorem assembleArm64_definedLabels_nodup {dirs : Program} {choices : RelaxChoices}
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob) :
     (_root_.Program.definedLabels (arm64AssembledProg choices dirs ablob)).Nodup := by
   rw [arm64AssembledProg_definedLabels_eq]
@@ -620,7 +635,7 @@ private theorem assembleArm64_definedLabels_nodup {dirs : _root_.Program} {choic
   rw [List.reverse_nil, List.map_nil, List.nil_append] at heq
   rw [hlbl] at hnd; rwa [← heq]
 
-private theorem assembleArm64_codeEnd_eq_sum {dirs : _root_.Program} {choices : RelaxChoices}
+private theorem assembleArm64_codeEnd_eq_sum {dirs : Program} {choices : RelaxChoices}
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob) :
     ((expandArm64Nops choices dirs).map arm64DirSize).sum = ablob.codeEnd := by
   obtain ⟨st, _, h1, _, hce, _, _, _⟩ := assembleArm64_inv h
@@ -628,7 +643,7 @@ private theorem assembleArm64_codeEnd_eq_sum {dirs : _root_.Program} {choices : 
   change st.pc = 0 + _ at heq
   rw [Nat.zero_add] at heq; exact heq.symm.trans hce.symm
 
-private theorem definedLabels_mem_iff {p : _root_.Program} {l : Kraken.Label} :
+private theorem definedLabels_mem_iff {p : Program} {l : Kraken.Label} :
     l ∈ _root_.Program.definedLabels p ↔ ∃ k : Nat, p[k]? = some (.label l) := by
   induction p with
   | nil => exact Iff.intro (fun h => nomatch h) (fun h => by rcases h with ⟨_, hk⟩; cases hk)
@@ -643,7 +658,7 @@ private theorem definedLabels_mem_iff {p : _root_.Program} {l : Kraken.Label} :
           cases k with
           | zero => exact Or.inl (Kraken.Directive.label.inj (Option.some.inj hgk)).symm
           | succ k' => exact Or.inr ⟨k', hgk⟩⟩
-    | instr _ | byteArray _ | word _ _ =>
+    | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
       change l ∈ _root_.Program.definedLabels rest ↔ _
       rw [ih]
       exact ⟨fun ⟨k, hk⟩ => ⟨k + 1, hk⟩,
@@ -651,7 +666,7 @@ private theorem definedLabels_mem_iff {p : _root_.Program} {l : Kraken.Label} :
           rcases h with ⟨k, hgk⟩; cases k with | zero => cases hgk | succ k' => exact ⟨k', hgk⟩⟩
 
 private theorem definedLabels_nodup_implies_labelsUnique :
-    ∀ p : _root_.Program, (_root_.Program.definedLabels p).Nodup →
+    ∀ p : Program, (_root_.Program.definedLabels p).Nodup →
       ∀ (i j : Nat) (l : Kraken.Label),
         p[i]? = some (.label l) → p[j]? = some (.label l) → i = j
   | [], _, _, _, _, hi, _ => by cases hi
@@ -674,7 +689,7 @@ private theorem definedLabels_nodup_implies_labelsUnique :
           exact absurd (definedLabels_mem_iff.mpr ⟨i', hi⟩) hnd.1
         | succ j' =>
           exact congrArg Nat.succ (definedLabels_nodup_implies_labelsUnique rest hnd.2 _ _ l hi hj)
-    | instr _ | byteArray _ | word _ _ =>
+    | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
       cases i with
       | zero => cases hi
       | succ i' =>
@@ -724,7 +739,7 @@ private theorem replicate_append_take_ge {α : Type _} :
     exact congrArg (List.cons x) (replicate_append_take_ge n k x xs)
 
 private theorem dirsBytesSound_label_in_expand (choices : RelaxChoices) (ablob : Arm64CodeBlob) :
-    ∀ (dirs : _root_.Program) (pc : Nat),
+    ∀ (dirs : Program) (pc : Nat),
       DirsBytesSound choices ablob.bytes (lookupLabel ablob.labels) (lookupPoolAddr ablob)
         dirs pc →
       ∀ (sym : String) (off : Nat),
@@ -782,7 +797,7 @@ private theorem dirsBytesSound_label_in_expand (choices : RelaxChoices) (ablob :
       refine ⟨k' + 1, Nat.succ_lt_succ hk', hgk', ?_⟩
       change pc + (4 + _) = off
       rw [← Nat.add_assoc]; exact hpc'
-    | byteArray _ | word _ _ => exact False.elim hdbs
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact False.elim hdbs
 
 private theorem lookupLabel_eq_some_mem :
     ∀ (xs : List (String × Nat)) (sym : String) (off : Nat),
@@ -797,7 +812,7 @@ private theorem lookupLabel_eq_some_mem :
     | false =>
       rw [hks] at h; exact List.mem_cons_of_mem _ (lookupLabel_eq_some_mem rest sym off h)
 
-private theorem lookupLabel_mem_definedLabels {dirs : _root_.Program} {choices : RelaxChoices}
+private theorem lookupLabel_mem_definedLabels {dirs : Program} {choices : RelaxChoices}
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob)
     {sym : String} {off : Nat} (hlook : lookupLabel ablob.labels sym = some off) :
     sym ∈ _root_.Program.definedLabels dirs := by
@@ -811,7 +826,7 @@ private theorem dirsBytesSound_expand_refines (choices : RelaxChoices) (ablob : 
     (baseAddr : Int64) (labels : Kraken.Label → Int64)
     (hlblMap : ∀ sym off, lookupLabel ablob.labels sym = some off →
       labels sym = baseAddr + Int64.ofNat off) :
-    ∀ (dirs : _root_.Program) (pc : Nat),
+    ∀ (dirs : Program) (pc : Nat),
       pc + ((expandArm64Nops choices dirs).map arm64DirSize).sum ≤ ablob.bytes.size →
       DirsBytesSound choices ablob.bytes (lookupLabel ablob.labels) (lookupPoolAddr ablob)
         dirs pc →
@@ -824,6 +839,7 @@ private theorem dirsBytesSound_expand_refines (choices : RelaxChoices) (ablob : 
         | .label _ => sz = 0
         | .byteArray bs => slice.data.toList = bs.data.toList
         | .word n e => ∃ bs, arm64EvalWord n e = some bs ∧ slice.data.toList = bs
+        | .align _ _ | .nop _ | .nops _ => False
         | .instr inst =>
           1 ≤ sz ∧ sz ≤ 4 ∧
           ∀ tail : List UInt8,
@@ -942,7 +958,7 @@ private theorem dirsBytesSound_expand_refines (choices : RelaxChoices) (ablob : 
         simpa only [hget, hoff] using
           dirsBytesSound_expand_refines choices ablob baseAddr labels hlblMap rest
             (pc + 4) hsz' hrest k' hk'
-    | byteArray _ | word _ _ => exact False.elim hdbs
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact False.elim hdbs
 
 private def arm64PoolTailByteArrays (ablob : Arm64CodeBlob) : List ByteArray :=
   (if ablob.needPadWord then [u32ToLEBytes 0#32] else []) ++
@@ -1000,7 +1016,7 @@ private theorem poolEntries_dirSize_sum :
 
 /-- The assembler's literal-pool table is sound for the bytes it emits: slot `s` of the pool
 lies at `poolStart + 8 * s` inside the image and holds `poolEntries[s]`. -/
-public theorem assembleArm64_poolSound {dirs : _root_.Program} {choices : RelaxChoices}
+public theorem assembleArm64_poolSound {dirs : Program} {choices : RelaxChoices}
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob) :
     Arm64PoolSound ablob.bytes (lookupPoolAddr ablob) := by
   intro v a ha
@@ -1014,12 +1030,12 @@ public theorem assembleArm64_poolSound {dirs : _root_.Program} {choices : RelaxC
     exact Nat.add_le_add_left (Nat.mul_le_mul_left 8 hlt) ablob.poolStart
   exact ⟨hle, (hread slot hlt).trans hval⟩
 
-private theorem assembleArm64_codeBlob_refines_small {dirs : _root_.Program}
+private theorem assembleArm64_codeBlob_refines_small {dirs : Program}
     {choices : RelaxChoices} {ablob : Arm64CodeBlob}
     (h : assembleArm64 dirs choices = .ok ablob) (hsz63 : ablob.bytes.size < 2 ^ 63)
     (baseAddr : Int64) :
-    let prog : _root_.Program := arm64AssembledProg choices dirs ablob
-    let layout : Kraken.LayoutSpec _root_.Instr ConstExpr := mkArm64V2Layout baseAddr
+    let prog : Program := arm64AssembledProg choices dirs ablob
+    let layout : Kraken.LayoutSpec Instr ConstExpr := mkArm64V2Layout baseAddr
     let exe := layout.apply prog
     Kraken.Executable.sizeBefore exe prog.length = ablob.bytes.size ∧
     Kraken.Executable.sizeBefore exe prog.length < 2 ^ 64 := by
@@ -1048,11 +1064,11 @@ private theorem assembleArm64_codeBlob_refines_small {dirs : _root_.Program}
     · simp only [↓reduceIte, Nat.add_assoc]
   exact ⟨hbytesLen, hbytesLen.symm ▸ Nat.lt_trans hsz63 (by decide)⟩
 
-private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices : RelaxChoices}
+private theorem assembleArm64_codeBlob_refines {dirs : Program} {choices : RelaxChoices}
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob)
     (hsz63 : ablob.bytes.size < 2 ^ 63) (baseAddr : Int64) (dig : UInt64) :
-    let prog : _root_.Program := arm64AssembledProg choices dirs ablob
-    let layout : Kraken.LayoutSpec _root_.Instr ConstExpr := mkArm64V2Layout baseAddr
+    let prog : Program := arm64AssembledProg choices dirs ablob
+    let layout : Kraken.LayoutSpec Instr ConstExpr := mkArm64V2Layout baseAddr
     let exe := layout.apply prog
     let blob : LeanQbe.T.Asm.CodeBlob := ⟨.aarch64, ablob.bytes, dig⟩
     (∀ (i j : Nat) (l : Kraken.Label), prog[i]? = some (Kraken.Directive.label l) →
@@ -1287,7 +1303,7 @@ public theorem Arm64V2CodeLoaded.toAligned {img : CodeImage} {baseAddr : Int64} 
 /-- `Arm64V2CodeLoaded ArmXmlKrakenNoPageDecodeRel` rejects unaligned bases on every image
 containing at least one instruction directive. -/
 public theorem Arm64V2CodeLoaded_noPage_rejects_unaligned {img : CodeImage} {baseAddr : Int64}
-    {h : _root_.Host} {k : Nat} {ins : _root_.Instr}
+    {h : _root_.Host} {k : Nat} {ins : Instr}
     (hne : baseAddr.toUInt64.toNat % 4 ≠ 0)
     (hins : h.prog[k]? = some (.instr ins)) :
     ¬ Arm64V2CodeLoaded ArmXmlKrakenNoPageDecodeRel img baseAddr h := by
@@ -1334,7 +1350,7 @@ public theorem Arm64V2PageCodeLoaded.toAligned {img : CodeImage} {baseAddr : Int
 
 /-- Construct a verified Kraken AArch64 `Host` family from any `assembleArm64CodeImage` build. -/
 @[instance_reducible] public noncomputable def arm64V2HostOfBuild (choices : RelaxChoices)
-    (globals : List String) (dirs : _root_.Program) (img : CodeImage)
+    (globals : List String) (dirs : Program) (img : CodeImage)
     (hbuild : assembleArm64CodeImage choices globals dirs = .ok img)
     (baseAddr : Int64) : _root_.Host :=
   let ablob := (assembleArm64CodeImage_spec choices globals dirs img hbuild).choose
@@ -1350,7 +1366,7 @@ public theorem Arm64V2PageCodeLoaded.toAligned {img : CodeImage} {baseAddr : Int
 build yields `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel` (grounded directly in 148 official Arm
 `ISA_A64_xml` rows) at every non-wrapping `baseAddr`. -/
 public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : List String)
-    (dirs : _root_.Program) (img : CodeImage)
+    (dirs : Program) (img : CodeImage)
     (hbuild : assembleArm64CodeImage choices globals dirs = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     let h := arm64V2HostOfBuild choices globals dirs img hbuild baseAddr
@@ -1390,7 +1406,7 @@ public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : Lis
 `Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel` at every 4-byte-aligned non-wrapping
 `baseAddr` (matching mandatory AArch64 4-byte PC alignment per Arm ARM §D1.10.2). -/
 public theorem arm64V2HostOfBuild_loaded_aligned (choices : RelaxChoices) (globals : List String)
-    (dirs : _root_.Program) (img : CodeImage)
+    (dirs : Program) (img : CodeImage)
     (hbuild : assembleArm64CodeImage choices globals dirs = .ok img)
     (baseAddr : Int64) (hbase4 : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
@@ -1404,7 +1420,7 @@ public theorem arm64V2HostOfBuild_loaded_aligned (choices : RelaxChoices) (globa
   exact ⟨hprog, hlay, hload.toAligned hbase4⟩
 
 private theorem arm64_tablesOk_of_refines_sz4
-    {DR : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
+    {DR : LeanQbe.T.Asm.DecodeRelType Instr}
     (hsz4 : ∀ bs sz ins pc labels, DR bs sz ins pc labels → sz = 4)
     {blob : LeanQbe.T.Asm.CodeBlob} {h : _root_.Host}
     (hu : @_root_.Host.LabelsUnique h)
@@ -1504,7 +1520,7 @@ public theorem arm64_tablesOk_of_pageCodeImage_flatMap {img : CodeImage} {baseAd
   arm64_tablesOk_of_pageCodeImage hload (emitTables_infix_of_flatMap hinf)
 
 /-- Direct `assembleArm64CodeImage {}` corollary of `arm64_tablesOk_of_codeImage`. -/
-public theorem arm64_tablesOk_of_build (globals : List String) (dirs : _root_.Program)
+public theorem arm64_tablesOk_of_build (globals : List String) (dirs : Program)
     (img : CodeImage) (hbuild : assembleArm64CodeImage {} globals dirs = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     {tables : List CallTable}

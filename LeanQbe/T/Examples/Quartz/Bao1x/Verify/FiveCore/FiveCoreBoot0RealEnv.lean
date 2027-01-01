@@ -390,7 +390,8 @@ private theorem evalEffectsMmio_env_eq (env1 env2 : MmioEnv 32)
     evalEffectsMmio bao1xCfg.priv env2 orig tick log e uCause =
       evalEffectsMmio bao1xCfg.priv env1 orig tick log e uCause := by
   induction e generalizing log with
-  | done _ | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _ | undefined _ => rfl
+  | done _ | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
+  | nonmem_rmw _ _ _ _ _ _ | undefined _ => rfl
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact ih () log
   | nonmem_load _ addr bits _ ih =>

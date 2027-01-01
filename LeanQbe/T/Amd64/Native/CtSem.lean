@@ -32,6 +32,7 @@ namespace LeanQbe.T.Amd64.Native
 
 open Std Std.ExtHashMap
 open Kraken (Labels require_access)
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -166,12 +167,12 @@ public theorem stepB_eq_instr_interp_of_loaded
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : X64V2CodeLoaded XedKrakenDecodeRel img baseAddr h)
     (hno : noBareRelLabelProg h.prog = true)
-    {k : Nat} {ins : _root_.Instr}
+    {k : Nat} {ins : Instr}
     (hpk : h.prog[k]? = some (.instr ins))
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
     let sz := h.layout.size k
     stepB img baseAddr st .done =
-      @_root_.Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
+      @Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat sz⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat sz⟩)
         (fun tgt data' => .done ⟨data', tgt⟩) :=
@@ -179,6 +180,58 @@ public theorem stepB_eq_instr_interp_of_loaded
 #assert_std3 stepB_eq_instr_interp_of_loaded
 
 /-! ## 5. Single-Access Trace Lockstep Helpers -/
+
+private theorem loadBytes_trace_lockstep {d₁ d₂ : MachineData}
+    {addr : BitVec 64} {n : Nat}
+    {ret₁ ret₂ : List UInt8 → MachineData → Effects} {tr₁ tr₂ : LeakTrace}
+    {st₁' st₂' : MachineState}
+    (htr₁ : x64EffectsTrace tr₁ st₁' (d₁.loadBytes addr n ret₁))
+    (htr₂ : x64EffectsTrace tr₂ st₂' (d₂.loadBytes addr n ret₂)) :
+    ∃ (tr₁' tr₂' : LeakTrace) (bs₁ bs₂ : List UInt8),
+      tr₁ = accessEvents false addr (BitVec.ofNat 64 n) ++ tr₁' ∧
+      tr₂ = accessEvents false addr (BitVec.ofNat 64 n) ++ tr₂' ∧
+      Mem.loadBytes d₁.dmem addr n = some bs₁ ∧
+      Mem.loadBytes d₂.dmem addr n = some bs₂ ∧
+      x64EffectsTrace tr₁' st₁' (ret₁ bs₁ d₁) ∧
+      x64EffectsTrace tr₂' st₂' (ret₂ bs₂ d₂) := by
+  unfold MachineData.loadBytes Kraken.Effects.loadBytes at htr₁ htr₂
+  rw [x64EffectsTrace_require_read_access] at htr₁ htr₂
+  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
+  cases h1 : Mem.loadBytes d₁.dmem addr n with
+  | none => rw [h1] at hk₁; cases hk₁
+  | some bs₁ =>
+    cases h2 : Mem.loadBytes d₂.dmem addr n with
+    | none => rw [h2] at hk₂; cases hk₂
+    | some bs₂ =>
+      rw [h1] at hk₁; rw [h2] at hk₂
+      exact ⟨tr₁', tr₂', bs₁, bs₂, rfl, rfl, rfl, rfl, hk₁, hk₂⟩
+
+private theorem storeBytes_trace_lockstep {d₁ d₂ : MachineData}
+    {addr : BitVec 64} {bs₁ bs₂ : List UInt8} {n : Nat}
+    (h1 : bs₁.length = n) (h2 : bs₂.length = n)
+    {ret₁ ret₂ : MachineData → Effects} {tr₁ tr₂ : LeakTrace} {st₁' st₂' : MachineState}
+    (htr₁ : x64EffectsTrace tr₁ st₁' (d₁.storeBytes addr bs₁ ret₁))
+    (htr₂ : x64EffectsTrace tr₂ st₂' (d₂.storeBytes addr bs₂ ret₂)) :
+    ∃ (tr₁' tr₂' : LeakTrace) (i₁ i₂ : Int),
+      tr₁ = accessEvents true addr (BitVec.ofNat 64 n) ++ tr₁' ∧
+      tr₂ = accessEvents true addr (BitVec.ofNat 64 n) ++ tr₂' ∧
+      Mem.loadInt d₁.dmem addr n = some i₁ ∧
+      Mem.loadInt d₂.dmem addr n = some i₂ ∧
+      x64EffectsTrace tr₁' st₁' (ret₁ { d₁ with dmem := Mem.storeBytes d₁.dmem addr bs₁ }) ∧
+      x64EffectsTrace tr₂' st₂' (ret₂ { d₂ with dmem := Mem.storeBytes d₂.dmem addr bs₂ }) := by
+  unfold MachineData.storeBytes Kraken.Effects.storeBytes at htr₁ htr₂
+  rw [h1] at htr₁; rw [h2] at htr₂
+  rw [x64EffectsTrace_require_write_access] at htr₁ htr₂
+  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
+  cases hb1 : Mem.loadBytes d₁.dmem addr n with
+  | none => rw [hb1] at hk₁; cases hk₁
+  | some ob1 =>
+    cases hb2 : Mem.loadBytes d₂.dmem addr n with
+    | none => rw [hb2] at hk₂; cases hk₂
+    | some ob2 =>
+      rw [hb1] at hk₁; rw [hb2] at hk₂
+      exact ⟨tr₁', tr₂', Int.ofBytes ob1, Int.ofBytes ob2, rfl, rfl,
+        by simp [Mem.loadInt, hb1], by simp [Mem.loadInt, hb2], hk₁, hk₂⟩
 
 public theorem load_trace_lockstep {d₁ d₂ : MachineData}
     {addr : BitVec 64} {w : Width}
@@ -191,8 +244,11 @@ public theorem load_trace_lockstep {d₁ d₂ : MachineData}
       Mem.loadInt d₁.dmem addr w.bytes = some i₁ ∧
       Mem.loadInt d₂.dmem addr w.bytes = some i₂ ∧
       x64EffectsTrace tr₁' st₁' (ret₁ (.ofInt _ i₁) d₁) ∧
-      x64EffectsTrace tr₂' st₂' (ret₂ (.ofInt _ i₂) d₂) :=
-  read_loadInt_trace_lockstep id id htr₁ htr₂
+      x64EffectsTrace tr₂' st₂' (ret₂ (.ofInt _ i₂) d₂) := by
+  unfold MachineData.load at htr₁ htr₂
+  obtain ⟨tr₁', tr₂', bs₁, bs₂, e1, e2, hb1, hb2, hk1, hk2⟩ := loadBytes_trace_lockstep htr₁ htr₂
+  exact ⟨tr₁', tr₂', Int.ofBytes bs₁, Int.ofBytes bs₂, e1, e2,
+    by simp [Mem.loadInt, hb1], by simp [Mem.loadInt, hb2], hk1, hk2⟩
 
 public theorem store_trace_lockstep {d₁ d₂ : MachineData}
     {addr : BitVec 64} {w : Width} {v₁ v₂ : w.type}
@@ -207,8 +263,10 @@ public theorem store_trace_lockstep {d₁ d₂ : MachineData}
       x64EffectsTrace tr₁' st₁'
         (ret₁ { d₁ with dmem := Mem.storeInt d₁.dmem addr w.bytes v₁.toInt }) ∧
       x64EffectsTrace tr₂' st₂'
-        (ret₂ { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }) :=
-  write_loadInt_trace_lockstep id id htr₁ htr₂
+        (ret₂ { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }) := by
+  unfold MachineData.store at htr₁ htr₂
+  exact storeBytes_trace_lockstep (Int.toBytes_length w.bytes v₁.toInt)
+    (Int.toBytes_length w.bytes v₂.toInt) htr₁ htr₂
 
 public theorem loadAvx_trace_lockstep {d₁ d₂ : MachineData}
     {addr : BitVec 64} {w : AvxWidth} {ca : Bool}
@@ -224,9 +282,8 @@ public theorem loadAvx_trace_lockstep {d₁ d₂ : MachineData}
   split at htr₁; · cases htr₁
   next hal =>
     simp only [hal, Bool.false_eq_true, ↓reduceIte] at htr₂
-    obtain ⟨tr₁', tr₂', i₁, i₂, e1, e2, _, _, h1, h2⟩ :=
-      read_loadInt_trace_lockstep id id htr₁ htr₂
-    exact ⟨tr₁', tr₂', i₁, i₂, e1, e2, h1, h2⟩
+    obtain ⟨tr₁', tr₂', bs₁, bs₂, e1, e2, _, _, h1, h2⟩ := loadBytes_trace_lockstep htr₁ htr₂
+    exact ⟨tr₁', tr₂', Int.ofBytes bs₁, Int.ofBytes bs₂, e1, e2, h1, h2⟩
 
 public theorem storeAvx_trace_lockstep {d₁ d₂ : MachineData}
     {addr : BitVec 64} {w : AvxWidth} {v₁ v₂ : w.type} {ca : Bool}
@@ -246,7 +303,8 @@ public theorem storeAvx_trace_lockstep {d₁ d₂ : MachineData}
   split at htr₁; · cases htr₁
   next hal =>
     simp only [hal, Bool.false_eq_true, ↓reduceIte] at htr₂
-    exact write_loadInt_trace_lockstep id id htr₁ htr₂
+    exact storeBytes_trace_lockstep (Int.toBytes_length w.bytes v₁.toInt)
+      (Int.toBytes_length w.bytes v₂.toInt) htr₁ htr₂
 
 /-! ## 6. Machine Flags, BitVec, Register & Stack-Preservation Helpers -/
 

@@ -23,7 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open LeanQbe.T LeanQbe.T.Mix LeanQbe.T.Native
+open LeanQbe.T LeanQbe.T.Mix LeanQbe.T.Native Kraken.AArch64
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 
 /-! ## 1. `PostPairOkTablesRo armTarget` & `TablesOk` on `arm64RoHostOfBuild` -/
@@ -36,7 +36,7 @@ public instance armPostPairOkGen : PostPairOkGen armTarget where
   label_mem := PostPairOk.label_mem (T := armTarget)
   lowerFn_gen_correct := armPostPair_lowerFn_gen_correct
 
-public theorem arm64_tablesOk_of_roBuild (globals : List String) (code : _root_.Program)
+public theorem arm64_tablesOk_of_roBuild (globals : List String) (code : Program)
     (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob))
     (baseAddr : Int64) (halign : baseAddr.toUInt64.toNat % 4096 = 0)
@@ -56,7 +56,7 @@ public theorem arm64_tablesOk_of_roBuild (globals : List String) (code : _root_.
 
 /-! ## 2. Shared `RoHostBuildOk` Witness & Open/Closed `RealizationRo*` Builders -/
 
-public theorem arm64_roHostBuildOk (exports : List Sym) (code : _root_.Program)
+public theorem arm64_roHostBuildOk (exports : List Sym) (code : Program)
     (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage exports code ds = .ok (img, ablob))
     (hnoLit : noLitAddrProgRo code = true) :
@@ -90,7 +90,7 @@ public theorem arm64_roHostBuildOk (exports : List Sym) (code : _root_.Program)
     {ext₀ : List (SigEntry × Nat)} {nX maxBound : Nat}
     (cert : LinkedCertTablesRo armTarget U.mod tables ext₀ [] nX maxBound)
     (hmax : maxBound ≤ maxNativeStack)
-    (code : _root_.Program) (k₀ : Nat) (hk₀ : k₀ ≤ code.length) (hinf : cert.code.IsInfixAt code k₀)
+    (code : Program) (k₀ : Nat) (hk₀ : k₀ ≤ code.length) (hinf : cert.code.IsInfixAt code k₀)
     (exports : List Sym) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage exports code U.mod.rodata = .ok (img, ablob))
     (hroConf : RoImgConforms img U.mod) (_habi : abiClean code = true)

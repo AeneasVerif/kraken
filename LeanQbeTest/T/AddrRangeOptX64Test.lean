@@ -29,6 +29,7 @@ section
 
 namespace LeanQbeTest.T.AddrRangeOptX64Test
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/

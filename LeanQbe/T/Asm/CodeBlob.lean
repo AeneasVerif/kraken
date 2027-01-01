@@ -171,6 +171,7 @@ structure AsmArch (Instr Const : Type) where
       1 ≤ sz ∧ sz ≤ maxInsnSize ∧
       ∀ tail : List UInt8,
         DecodeRel (slice.data.toList ++ tail) sz inst pc (labelsOf exe)
+    | .align _ _ | .nop _ | .nops _ => False
 
 end LeanQbe.T.Asm
 
@@ -208,8 +209,24 @@ theorem CodeBlobRefinesProg.mono {Instr Const : Type}
   | label _ => simpa only [hd] using hcur
   | byteArray _ => simpa only [hd] using hcur
   | word _ _ => simpa only [hd] using hcur
+  | align _ _ | nop _ | nops _ => simp only [hd] at hcur
   | instr _ =>
     simp only [hd] at hcur ⊢
     exact ⟨hcur.1, hcur.2.1, fun tail => himpl _ _ _ _ _ (hcur.2.2 tail)⟩
+
+/-- Any program refined by a `CodeBlob` contains no `.align`, `.nop`, or `.nops` directives. -/
+theorem CodeBlobRefinesProg.noPseudo {Instr Const : Type}
+    {D : DecodeRelType Instr} {maxSz : Nat} {evalW : Nat → Const → Option (List UInt8)}
+    {labelsOf : Kraken.Executable Instr Const → Kraken.Label → Int64}
+    {prog : Kraken.Program Instr Const} {layout : Kraken.LayoutSpec Instr Const} {blob : CodeBlob}
+    (h : CodeBlobRefinesProg D maxSz evalW labelsOf prog layout blob) (k : Nat) :
+    (∀ a p, prog[k]? ≠ some (.align a p)) ∧
+    (∀ sz, prog[k]? ≠ some (.nop sz)) ∧
+    (∀ n, prog[k]? ≠ some (.nops n)) := by
+  refine ⟨fun a p hk => ?_, fun sz hk => ?_, fun n hk => ?_⟩ <;>
+  · obtain ⟨hlt, heq⟩ := List.getElem?_eq_some_iff.mp hk
+    have hcur := h.2.2 k hlt
+    rw [heq] at hcur
+    exact hcur
 
 end LeanQbe.T.Asm

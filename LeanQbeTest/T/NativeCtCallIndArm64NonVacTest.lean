@@ -28,6 +28,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.NativeCtCallIndArm64NonVacTest
 
+open Kraken.AArch64
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64
 open LeanQbe.T.Arm64.Native LeanQbe.T.Arm64.AsmV2.NativeBridge
 
@@ -169,12 +170,14 @@ private theorem posBlr_indValid_nonBlr {st st' : MachineState} {off : Nat}
     rw [hadd off hlt, hadd 20 (by decide)] at hnat
     omega
 
-private theorem posBlr_step_det {k off : Nat} {ins : _root_.Instr} {st stNext : MachineState}
+private theorem posBlr_step_det {k off : Nat} {ins : Kraken.AArch64.Instr}
+    {st stNext : MachineState}
     (hklt : k < posBlrProgArm64.length)
     (hpk0 : posBlrProgArm64[k]? = some (.instr ins))
     (hoff : ((posBlrProgArm64.take k).map arm64DirSize).sum = off)
     (hpc : st.pc = nvBaseArm + Int64.ofNat off)
-    (hall : (@_root_.Instr.interp (Kraken.Executable.labels (@Host.exe posBlrHost)) ins st.data
+    (hall : (@Kraken.AArch64.Instr.interp (Kraken.Executable.labels (@Host.exe posBlrHost))
+      ins st.data
       ⟨st.pc, st.pc + Int64.ofNat 4⟩
       (fun data' => .done ⟨data', st.pc + Int64.ofNat 4⟩)
       (fun tgt data' => .done ⟨data', tgt⟩)).All (fun s' => s' = stNext)) :
@@ -360,7 +363,8 @@ exhibits the kernel-verified AArch64 image `posBlrImg` and two 9-step executions
 secret `X0` values (`10#64 ≠ 20#64`) with identical non-empty leakage traces
 (`tr₁ = tr₂ ∧ tr₁ ≠ []`). -/
 theorem arm64_indCall_nonvacuous :
-    ∃ (img : CodeImage) (baseAddr ra : Int64) (h : _root_.Host) (sp₀ : BitVec 64) (off : Nat)
+    ∃ (img : CodeImage) (baseAddr ra : Int64) (h : _root_.Host) (sp₀ : BitVec 64)
+      (off : Nat)
       (s₁ s₂ : MachineData) (st₁' st₂' : MachineState) (tr₁ tr₂ : LeakTrace),
       posBlrProgArm64 <+: h.prog ∧
       Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h ∧

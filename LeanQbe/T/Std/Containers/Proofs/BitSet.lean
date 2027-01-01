@@ -473,7 +473,7 @@ public theorem bitsetExecCallSpec :
 @[expose] public def c0BitSetFi6Pre (_opsBytes workBytes : List UInt8) (_outCap : Nat) : Prop :=
   128 ≤ workBytes.length ∧ 16 ≤ _outCap
 
-public def c0BitSetFi6Post (opsBytes workBytes : List UInt8) (_outCap : Nat)
+@[expose] public def c0BitSetFi6Post (opsBytes workBytes : List UInt8) (_outCap : Nat)
     (rc : BitVec 64) (m' : Mem 64) : Prop :=
   let res := execBitSetModel opsBytes
   rc = res.1 ∧

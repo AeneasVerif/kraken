@@ -28,6 +28,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Arm64ImageCheckTest
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.AsmV2.ImageCheck

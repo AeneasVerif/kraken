@@ -38,6 +38,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.ProofAutoV2BackendTest
 
+open Kraken.X64
 open LeanQbe.T
 open LeanQbe.T.Amd64
 open LeanQbe.T.Amd64.AsmV2

@@ -40,12 +40,12 @@ open LeanQbe.T.Native
 
 namespace LeanQbeTest.T.RodataC0LcnfRo3.Arm64
 
-private def hasArmAdrp (sym : String) (ds : List _root_.Directive) : Bool :=
+private def hasArmAdrp (sym : String) (ds : List Kraken.AArch64.Directive) : Bool :=
   ds.any fun
     | .instr ⟨_, .ADRP _ (.label l)⟩ => l == sym
     | _ => false
 
-private def hasArmAddLo12 (sym : String) (ds : List _root_.Directive) : Bool :=
+private def hasArmAddLo12 (sym : String) (ds : List Kraken.AArch64.Directive) : Bool :=
   ds.any fun
     | .instr ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label l), .S0⟩)⟩ => l == sym
     | _ => false
@@ -58,12 +58,12 @@ public def armByteSemRo : RoNativeSem := Arm64.Native.byteSemRo
 private def c0ArmHints : Arm64.armIsa.Hints :=
   by_elab return Lean.toExpr (Spill.hints Arm64.armIsa c0_ro_mix [])
 
-private def c0ArmOrigCode : List _root_.Directive :=
+private def c0ArmOrigCode : List Kraken.AArch64.Directive :=
   match Rega.lowerFn Arm64.armIsa c0ArmHints {} c0_ro_mix [] with
   | .ok ds => ds
   | .error _ => []
 
-private def c0ArmCode : List _root_.Directive :=
+private def c0ArmCode : List Kraken.AArch64.Directive :=
   Arm64.armIsa.postPair c0ArmOrigCode
 
 private theorem c0Arm_lower_ok :
@@ -153,12 +153,12 @@ public theorem c0_armElf_sound {bs : ByteArray}
 private def lcnfArmHints : Arm64.armIsa.Hints :=
   by_elab return Lean.toExpr (Spill.hints Arm64.armIsa lcnfRoProbeFn [])
 
-private def lcnfArmOrigCode : List _root_.Directive :=
+private def lcnfArmOrigCode : List Kraken.AArch64.Directive :=
   match Rega.lowerFn Arm64.armIsa lcnfArmHints {} lcnfRoProbeFn [] with
   | .ok ds => ds
   | .error _ => []
 
-private def lcnfArmCode : List _root_.Directive :=
+private def lcnfArmCode : List Kraken.AArch64.Directive :=
   Arm64.armIsa.postPair lcnfArmOrigCode
 
 private theorem lcnfArm_lower_ok :
@@ -254,7 +254,7 @@ public theorem lcnf_armElf_sound {bs : ByteArray}
 private def lcnfRcArmHints : Arm64.armIsa.Hints :=
   by_elab return Lean.toExpr (Spill.hints Arm64.armIsa lcnfRoRcProbeFn [])
 
-private def lcnfRcArmCode : List _root_.Directive :=
+private def lcnfRcArmCode : List Kraken.AArch64.Directive :=
   let ext : Rega.Ext := { callees := [("lcnf_dec_ref_cold", [i64, i64], [])] }
   match Rega.lowerFn Arm64.armIsa lcnfRcArmHints ext lcnfRoRcProbeFn [] with
   | .ok ds => Arm64.armIsa.postPair ds

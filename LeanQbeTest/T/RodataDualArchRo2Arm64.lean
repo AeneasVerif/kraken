@@ -46,12 +46,12 @@ namespace LeanQbeTest.T.RodataDualArchRo2.Arm64
 private def armHints : Arm64.armIsa.Hints :=
   by_elab return Lean.toExpr (Spill.hints Arm64.armIsa lookupAndMixFn [])
 
-private def armOrigCode : List _root_.Directive :=
+private def armOrigCode : List Kraken.AArch64.Directive :=
   match Rega.lowerFn Arm64.armIsa armHints {} lookupAndMixFn [] with
   | .ok ds => ds
   | .error _ => []
 
-private def armCode : List _root_.Directive :=
+private def armCode : List Kraken.AArch64.Directive :=
   Arm64.armIsa.postPair armOrigCode
 
 private theorem arm_lower_ok :
@@ -68,12 +68,12 @@ private theorem arm_flat_parity :
   rw [hfn] at h1
   exact h1 rfl
 
-private def hasArmAdrp (sym : String) (ds : List _root_.Directive) : Bool :=
+private def hasArmAdrp (sym : String) (ds : List Kraken.AArch64.Directive) : Bool :=
   ds.any fun
     | .instr ⟨_, .ADRP _ (.label l)⟩ => l == sym
     | _ => false
 
-private def hasArmAddLo12 (sym : String) (ds : List _root_.Directive) : Bool :=
+private def hasArmAddLo12 (sym : String) (ds : List Kraken.AArch64.Directive) : Bool :=
   ds.any fun
     | .instr ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label l), .S0⟩)⟩ => l == sym
     | _ => false
@@ -157,7 +157,7 @@ public theorem armRoImg_byteSemRo_spec {img : RoCodeImage} (hbuilt : armBuilt im
 /-- **Formal AArch64 NX Fault Proof:** any instruction fetch from `.rodata`
 (`baseAddr + img.rodataOff`) faults (`.unimplemented`, `¬ byteStep1Ro`). -/
 private theorem armRoImg_nx_fault {img : RoCodeImage} (hbuilt : armBuilt img)
-    (baseAddr : Int64) (s : _root_.MachineData) (Q : _root_.MachineState → Prop)
+    (baseAddr : Int64) (s : Kraken.AArch64.MachineData) (Q : Kraken.AArch64.MachineState → Prop)
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     ¬ Arm64.Native.byteStep1Ro img baseAddr
         ⟨s, baseAddr + Int64.ofNat img.rodataOff⟩ Q := by

@@ -721,7 +721,7 @@ theorem loadVal_storeMem (m : Mem 64) (t : Ty) (a : BitVec 64) (v : Val t)
     intro i hi
     exact get?_union_at m bs a i (hlen ▸ hi) (hlen ▸ hb)
   have hloadBytes : (storeMem m t a v).loadBytes a t.bytes = some bs := by
-    dsimp only [storeMem, Mem.storeInt, Mem.storeBytes, Mem.loadBytes]
+    simp only [storeMem, Mem.storeInt, Mem.storeBytes, Mem.loadBytes]
     have hmap :
         (List.range t.bytes).map (fun i => (m.union (bs.At a)).get? (a + BitVec.ofNat 64 i)) =
         bs.map some := by
@@ -792,8 +792,7 @@ theorem loadBytes_eq_none_of_unmapped {w : Nat} (m : Mem w) (a : BitVec w) (n : 
 theorem loadVal_of_unmapped (m : Mem 64) (t : Ty) (a : BitVec 64)
     (h : ∃ i < t.bytes, m.get? (a + BitVec.ofNat 64 i) = none) :
     loadVal m t a = none := by
-  dsimp only [loadVal, Mem.loadInt]
-  rw [loadBytes_eq_none_of_unmapped m a t.bytes h]; rfl
+  simp only [loadVal, Mem.loadInt, loadBytes_eq_none_of_unmapped m a t.bytes h]; rfl
 
 /-- Loading `.bool` from a byte outside `{0, 1}` fails (`none`, i.e. UB). -/
 theorem loadVal_bool_invalid (m : Mem 64) (a : BitVec 64) (b : UInt8)
@@ -838,14 +837,14 @@ theorem loadBytes_storeInt_disjoint (m : Mem 64) (a b : BitVec 64) (na nb : Nat)
 theorem loadVal_storeMem_disjoint (m : Mem 64) (t u : Ty) (a b : BitVec 64) (v : Val t)
     (hdisj : ∀ i j, i < t.bytes → j < u.bytes → b + BitVec.ofNat 64 j ≠ a + BitVec.ofNat 64 i) :
     loadVal (storeMem m t a v) u b = loadVal m u b := by
-  dsimp only [loadVal, storeMem, Mem.loadInt]
+  simp only [loadVal, storeMem, Mem.loadInt]
   rw [loadBytes_storeInt_disjoint m a b t.bytes u.bytes _ hdisj]
 
 /-- Disjoint-address preservation of `storeOk` across `storeMem`. -/
 theorem storeOk_storeMem_disjoint (m : Mem 64) (t u : Ty) (a b : BitVec 64) (v : Val t)
     (hdisj : ∀ i j, i < t.bytes → j < u.bytes → b + BitVec.ofNat 64 j ≠ a + BitVec.ofNat 64 i) :
     storeOk (storeMem m t a v) u b ↔ storeOk m u b := by
-  dsimp only [storeOk, storeMem, Mem.loadInt]
+  simp only [storeOk, storeMem, Mem.loadInt]
   rw [loadBytes_storeInt_disjoint m a b t.bytes u.bytes _ hdisj]
 
 /-- Storing never unmaps bytes: `storeOk` is preserved across any `storeMem`. -/

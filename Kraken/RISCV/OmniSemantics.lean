@@ -54,8 +54,8 @@ theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels} (cf
   | nil => rfl
   | cons c pre ih =>
     obtain ⟨m, d', hd', rfl, hz0⟩ := hmem c List.mem_cons_self
-    simp only [List.cons_append, Directives.interp, Int64.reduceOfNat, Int64.add_zero,
-      inert_of_size_zero cfg hd' hz0]
+    simp only [List.cons_append, Directives.interp, Int64.reduceOfNat, Int64.add_zero]
+    rw [inert_of_size_zero cfg hd' hz0 _ _ rfl]
     exact ih s (fun c' hc' => hmem c' (List.mem_cons_of_mem _ hc'))
 
 /-- More general version of `step_at` which does not constrain the shape of the postcondition. -/
@@ -75,7 +75,9 @@ theorem eventually_of_interp (cfg : Config) {p : Program} [l : WellFormedLayout 
   match hsize : l.size k with
   | 0 =>
     apply Eventually.done
-    simpa [hsucc, hsize, inert_of_size_zero cfg hd hsize, Kraken.Effects.All] using h
+    have haddr : p.toExecutable.addrOf (k + 1) = p.toExecutable.addrOf k := by
+      simpa [hsize] using hsucc
+    simpa [haddr, inert_of_size_zero cfg hd hsize _ ⟨_, _⟩ rfl, Kraken.Effects.All] using h
   | _ + 1 =>
     refine .step _ post ?_ fun _ => .done _
     unfold step1 Executable.step

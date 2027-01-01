@@ -39,6 +39,7 @@ open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
 open LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Native
+open Kraken.AArch64
 
 @[expose] public section
 

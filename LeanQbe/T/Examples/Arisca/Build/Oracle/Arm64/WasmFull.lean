@@ -10,7 +10,7 @@ public section
 
 namespace LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmFull
 
-open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
+open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64 Kraken.AArch64
 
 @[expose] def _regs : Array armIsa.Reg := #[
   ((XRegOrSp.reg (XReg.X14))), ((XRegOrSp.reg (XReg.X2))), ((XRegOrSp.reg (XReg.X7))),

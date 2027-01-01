@@ -38,7 +38,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Std.ExtHashMap
+open Std Std.ExtHashMap Kraken.X64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.AsmV2 LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -228,7 +228,7 @@ exact `8 MiB` mirror of `Amd64.Native.spec_byteSemRoRel_of_fnSpecGen`, lifting p
 `x64Target.FnSpecGen` directly to `img.Spec byteSemRoRel8M` via `eventually_byteStep1Ro_of_host`. -/
 public theorem spec_byteSemRoRel8M_of_fnSpecGen
     {img : RoCodeImage} {entry : String} {abi : NativeAbi} {domOk : NativeDom} {Q : NativePost}
-    {bound nX : Nat} {code roDirs : _root_.Program} {hostOf : Int64 → _root_.Host}
+    {bound nX : Nat} {code roDirs : Program} {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .x86_64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
     (hsz63 : img.text.size < 2 ^ 63) (hbound : bound ≤ maxNativeStack8M)
@@ -262,7 +262,7 @@ discharges `harch`, `hcr`, `hrt`, `hsz63`, `hdata`, `hconfEx`, `hprog`, `hcodeEn
 automatically from `assembleX64RoCodeImage_spec`, `x64RoHostOfBuild_loaded`, and
 `x64_conformingCallRoRel8M_of_dom`. -/
 public theorem x64_spec_byteSemRoRel8M_of_roBuild
-    {rc : RelaxChoices} {exports : List Sym} {code : _root_.Program} {ds : List RodataDef}
+    {rc : RelaxChoices} {exports : List Sym} {code : Program} {ds : List RodataDef}
     {img : RoCodeImage} {entry : String} {abi : NativeAbi} {maxBytes : Nat} {Q : NativePost}
     {bound nX : Nat}
     (hbuild : assembleX64RoCodeImage rc exports code ds = .ok img)

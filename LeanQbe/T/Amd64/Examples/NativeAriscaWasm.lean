@@ -51,7 +51,7 @@ open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
 private def checkDirsLocal (rc : RelaxChoices) (t : LabelTree)
     (nLabels chunk pcBase : Nat) :
-    List _root_.Directive → List Nat → Nat → Nat → Nat → List (String × Nat) →
+    List Kraken.X64.Directive → List Nat → Nat → Nat → Nat → List (String × Nat) →
     Option (Nat × Nat × Nat × List (String × Nat))
   | [], _, pc, brIdx, li, acc => some (pc, brIdx, li, acc)
   | .label l :: rest, hints, pc, brIdx, li, acc =>
@@ -141,7 +141,7 @@ private theorem sliceOk_local_eq {n chunk pcBase pcEnd pc : Nat} {bs : List UInt
   simp only [sliceOk, ← hchunk, natSlice_natSlice n pcBase pcEnd pc bs.length h1 h2]
 
 private theorem checkDirsLocal_pc_le {rc t nLabels chunk pcBase}
-    {ds : List _root_.Directive} {hints : List Nat}
+    {ds : List Kraken.X64.Directive} {hints : List Nat}
     {pc brIdx li : Nat} {acc : List (String × Nat)}
     {pcEnd brEnd liEnd : Nat} {accEnd : List (String × Nat)}
     (h : checkDirsLocal rc t nLabels chunk pcBase ds hints pc brIdx li acc =
@@ -205,7 +205,7 @@ private theorem checkDirsLocal_pc_le {rc t nLabels chunk pcBase}
             · cases h
 
 private theorem checkDirs_eq_of_local {rc t nLabels n chunk pcBase}
-    {ds : List _root_.Directive} {hints : List Nat}
+    {ds : List Kraken.X64.Directive} {hints : List Nat}
     {pc brIdx li : Nat} {acc : List (String × Nat)}
     {pcEnd brEnd liEnd : Nat} {accEnd : List (String × Nat)}
     (hge : pcBase ≤ pc)
@@ -300,49 +300,49 @@ private theorem dirChunkOk_of_local {rc t nLabels n chunk ds hints pc0 pc1 br0 b
 
 /-! ## Structural Flattening Helpers for Guest + Host Composition -/
 
-private theorem guestCodes_eq_of_certs_eq {cs₁ cs₂ : List GuestFnCert} {p : _root_.Program}
+private theorem guestCodes_eq_of_certs_eq {cs₁ cs₂ : List GuestFnCert} {p : Kraken.X64.Program}
     (hcs : cs₁ = cs₂) (hp : (cs₂.map GuestFnCert.code).flatten = p) :
     (cs₁.map GuestFnCert.code).flatten = p :=
   hcs ▸ hp
 
 private theorem guestCodes_nil_eq_flatten :
     (([] : List GuestFnCert).map GuestFnCert.code).flatten =
-      ([] : List _root_.Program).flatten :=
+      ([] : List Kraken.X64.Program).flatten :=
   rfl
 
 private theorem guestCodes_append_cons_flatten {g rest : List GuestFnCert}
-    {ds : _root_.Program} {tail : List _root_.Program}
+    {ds : Kraken.X64.Program} {tail : List Kraken.X64.Program}
     (hg : (g.map GuestFnCert.code).flatten = ds)
     (hrest : (rest.map GuestFnCert.code).flatten = tail.flatten) :
     ((g ++ rest).map GuestFnCert.code).flatten = (ds :: tail).flatten := by
   rw [List.map_append, List.flatten_append, hg, hrest, List.flatten_cons]
 
-private theorem flatten_combine2 {p1 p2 : _root_.Program}
-    {l1 l2 flatL : List _root_.Program}
+private theorem flatten_combine2 {p1 p2 : Kraken.X64.Program}
+    {l1 l2 flatL : List Kraken.X64.Program}
     (h1 : p1 = l1.flatten) (h2 : p2 = l2.flatten)
     (hl : l1 ++ l2 = flatL) :
     p1 ++ p2 = flatL.flatten := by
   rw [h1, h2, ← List.flatten_append, hl]
 
-private noncomputable def hds0 : _root_.Program :=
+private noncomputable def hds0 : Kraken.X64.Program :=
   chunksCode (CertH0.segA.chunks ++ CertH0.segB.chunks)
 
-private noncomputable def hds1 : _root_.Program :=
+private noncomputable def hds1 : Kraken.X64.Program :=
   chunksCode CertH0.segCPre.chunks ++ CertH0Mp.f_mp.code ++ chunksCode CertH0.segCPost.chunks
 
-private noncomputable def hds2 : _root_.Program :=
+private noncomputable def hds2 : Kraken.X64.Program :=
   chunksCode CertH0.segD.chunks
 
-private noncomputable def hds3 : _root_.Program :=
+private noncomputable def hds3 : Kraken.X64.Program :=
   chunksCode (CertH0.segE.chunks ++ CertH1.segA.chunks ++ CertH1.segB.chunks)
 
-private noncomputable def hds4 : _root_.Program :=
+private noncomputable def hds4 : Kraken.X64.Program :=
   chunksCode (CertH2.segA.chunks ++ CertH2.segB.chunks ++ CertH2.segC.chunks)
 
-private noncomputable def hds5 : _root_.Program :=
+private noncomputable def hds5 : Kraken.X64.Program :=
   chunksCode (CertH2.segD.chunks ++ CertH2.segE.chunks)
 
-private noncomputable def hds6 : _root_.Program :=
+private noncomputable def hds6 : Kraken.X64.Program :=
   chunksCode (CertH2.segF.chunks ++ CertH3.sArt.chunks ++ CertH3.sNat.chunks)
 
 private theorem hostCode_eq_flatten :
@@ -489,8 +489,8 @@ run_cmd do
   let imgNm := ns ++ `shippedAriscaImg
   let shardNs := imgNm ++ `shards
   let rcE := mkConst ``LeanQbe.T.Asm.RelaxChoices.allRel32
-  let dirTy := mkConst ``_root_.Directive
-  let progTy := mkConst ``_root_.Program
+  let dirTy := mkConst ``Kraken.X64.Directive
+  let progTy := mkConst ``Kraken.X64.Program
   let (progE, exportsE, hostCodeE) ← liftTermElabM do
     let progE ← elabChecked (← `(shippedAriscaX64Code)) progTy
     let exportsE ← elabChecked (← `(["bv_solve_bytes_arisca_native"])) (mkListTy (mkConst ``String))

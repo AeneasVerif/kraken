@@ -404,7 +404,7 @@ private def elabRc? (rc? : Option Term) : TermElabM Lean.Expr := do
   | none => pure (mkConst ``LeanQbe.T.Asm.RelaxChoices.allRel32)
 
 private def elabProg (prog : Term) : TermElabM Lean.Expr :=
-  elabChecked prog (mkConst ``_root_.Program)
+  elabChecked prog (mkConst ``Kraken.X64.Program)
 
 private def readSketchExpr (e : Lean.Expr) : MetaM (Nat × Nat × Array (String × Nat)) := do
   if let .const skNm [] := e.consumeMData then
@@ -792,7 +792,7 @@ def emitX64ChainImageWithStarts (imgNm metaNm : Name) (rcE progE chunksE : Lean.
     (mkConst (imgNm ++ `len), mkConst (imgNm ++ `entries), mkConst (metaNm ++ `entryHints))
   let (pcEnd, brEnd, liEnd) := starts[dsEs.size]!
   let natTy := mkConst ``Nat
-  let progTy := mkConst ``_root_.Program
+  let progTy := mkConst ``Kraken.X64.Program
   let listNatTy := mkListTy natTy
   let basePf ← mkNatEqAndBase [lit pcEnd, lit brEnd, lit liEnd]
   let chainPf ← foldBackwardChain "x64_chain_image" dsEs chkEs
@@ -935,7 +935,7 @@ scoped elab_rules : command
     liftTermElabM do
       let rcE ← elabRc? rc?
       let progE ← elabProg prog
-      let chunksE ← elabChecked chunks (mkListTy (mkConst ``_root_.Program))
+      let chunksE ← elabChecked chunks (mkListTy (mkConst ``Kraken.X64.Program))
       let chkEs ← elabTermArray chks.getElems
       let sortedPf? ← sorted?.mapM elabUncheckedTerm
       let hprogE ← elabUncheckedTerm hprog
@@ -1277,8 +1277,8 @@ def emitX64AutoChainImage (imgNm : Name) (rcE progE exportsE : Lean.Expr)
     (shards? : Option Nat := none) (threshold : Nat := defaultX64AutoShardThreshold) :
     CommandElabM Unit := do
   let shardNs := imgNm ++ `shards
-  let dirTy := mkConst ``_root_.Directive
-  let progTy := mkConst ``_root_.Program
+  let dirTy := mkConst ``Kraken.X64.Directive
+  let progTy := mkConst ``Kraken.X64.Program
   let plan ← liftTermElabM <| planX64AutoShards progE shards? threshold
   let env ← getEnv
   let hasAbi := env.contains nmX64AbiClean && env.contains nmX64AbiCleanFlat

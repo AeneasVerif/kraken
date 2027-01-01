@@ -1,0 +1,41 @@
+# One per line: <module to import> <fully qualified constant>.
+# Track B V2: General Curved Chamfer, Circular-Hole Countersink, & Rolling-Ball Fillet Kernel
+# (`NativeBRepVKernelFillet` v2, 31 pure-GPR fns / 17 exports, Amd64 + Arm64, 0 externs,
+# 0 exits, 0 relocations, <= std3, 0 sorry, 100% Tier-1 Total Correctness).
+# All 26 arch-free headlines below are verified `audit_axioms --strict-std3` bad=0 (0 unsafe,
+# <= std3, zero duplicates vs `brep_cad.txt`); all 14 dual-arch `ByteSteps` theorems & concrete
+# witnesses in `{Amd64,Arm64}.NativeBRepVKernelFilletV2Soundness` carry passing in-file
+# `#assert_std3` + arch-isolated `#print axioms <= std3` (excluded here per `audit_axioms`
+# unmemoized-tree-walk / >14 GiB RAM guard, matching `brep_vkernel_axform.txt`).
+
+# V2 Mathematical Soundness (`BRep/Proofs/VKernelFilletV2Math.lean`)
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkFillet_qnorm_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkFillet_frame_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkFillet_chamferDihedral_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkFillet_countersink_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkFillet_dihedralCyl_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkFillet_planeCylTorusV2_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkFillet_cornerSphereGeneral_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkfillet_chamfer_dihedral_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkfillet_countersink_cone_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkfillet_dihedral_cyl_g1_tangent
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkfillet_plane_cyl_torus_g1_tangent
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math LeanQbe.T.Examples.BRep.Proofs.vkfillet_corner_sphere_g1_tangent
+
+# V2 FrameCalc V2.10 Tier-1 Full Functional WP Proofs (`BRep/Proofs/VKernelFilletV2Wp.lean`)
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Wp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_qnorm_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Wp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_frame_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Wp LeanQbe.T.Examples.BRep.Proofs.vkFillet_chamfer_dihedral_plane_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Wp LeanQbe.T.Examples.BRep.Proofs.vkFillet_chamfer_cyl_countersink_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Wp LeanQbe.T.Examples.BRep.Proofs.vkFillet_blend_dihedral_cyl_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Wp LeanQbe.T.Examples.BRep.Proofs.vkFillet_blend_plane_cyl_torus_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Wp LeanQbe.T.Examples.BRep.Proofs.vkFillet_blend_corner_sphere_general_wp
+
+# V2 Total-Correctness `nativeSpec` Bridges & Concrete Witnesses (`VKernelFilletV2CallSpecs.lean`)
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.vkFilletChamferDihedral_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.vkFilletCountersink_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.vkFilletDihedralCyl_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.vkFilletPlaneCylTorusV2_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.vkFilletCornerSphereGeneral_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkfV2Countersink_nativeSpec_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkfV2Torus_nativeSpec_ok

@@ -13,7 +13,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 private theorem ite_some_eq {α : Type} {b : Bool} {x y : α}
     (h : (if b then some x else none) = some y) : b = true ∧ x = y := by

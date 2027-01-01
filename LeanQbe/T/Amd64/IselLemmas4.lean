@@ -15,7 +15,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 section ParserChecks
 open Kraken.X64.Parser

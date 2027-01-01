@@ -32,6 +32,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.RoLinkX64Test
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Mix LeanQbe.T.Xcap LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.Native LeanQbe.T.Amd64.AsmV2
 open LeanQbeTest.T.RoLinkDualCommon
@@ -51,7 +52,7 @@ private def x64MixHints : List x64Isa.Hints :=
       [Spill.hints x64Isa fnMixAdd [], Spill.hints x64Isa fnMixXor [],
        Spill.hints x64Isa fnMixDispatch []]
 
-private def x64MixRaw : List _root_.Directive × List (Sym × Nat) :=
+private def x64MixRaw : List Kraken.X64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleRoAux x64Isa x64Isa.frame.raBytes [] [] 0 [mixTbl]
         roLinkMod.fns x64MixHints with
@@ -62,7 +63,7 @@ private def x64MixCert : LinkedCertTablesRo x64Target roLinkMod [mixTbl] [] [] 0
   mkSingleCertRo x64Target roLinkMod [mixTbl] [] x64MixHints x64MixRaw.1 x64MixRaw.2
     (by t_kernel_rfl) (by t_kernel_rfl) (by t_kernel_rfl)
 
-private def x64MixCodeLit : List _root_.Directive :=
+private def x64MixCodeLit : List Kraken.X64.Directive :=
   x64MixRaw.1 ++ emitTables x64Isa [mixTbl]
 
 private theorem x64MixCert_code_eq : x64MixCert.code = x64MixCodeLit := by
@@ -177,7 +178,7 @@ private theorem x64Mix_concrete_codeMap_wx_nx {img : RoCodeImage} (hbuilt : x64M
 private def x64OpenAddHints : List x64Isa.Hints :=
   by_elab return Lean.toExpr [Spill.hints x64Isa fnMixAdd []]
 
-private def x64OpenAddRaw : List _root_.Directive × List (Sym × Nat) :=
+private def x64OpenAddRaw : List Kraken.X64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleRoAux x64Isa x64Isa.frame.raBytes [] [] 0 []
         openAddMod.fns x64OpenAddHints with
@@ -194,7 +195,7 @@ private abbrev x64OpenExt0 : List (SigEntry × Nat) :=
 private def x64OpenCallerHints : List x64Isa.Hints :=
   by_elab return Lean.toExpr [Spill.hints x64Isa fnOpenCall []]
 
-private def x64OpenCallerRaw : List _root_.Directive × List (Sym × Nat) :=
+private def x64OpenCallerRaw : List Kraken.X64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleRoAux x64Isa x64Isa.frame.raBytes x64OpenExt0 [] 0 []
         openCallerMod.fns x64OpenCallerHints with
@@ -210,10 +211,10 @@ private def x64OpenCallerCert :
     LinkedCertTablesRo x64Target openCallerMod [] x64OpenExt0 [] 0 2048 :=
   LinkedCertTablesRo.ofSingle x64OpenCallerCompiled (by t_kernel_rfl)
 
-private def x64OpenCombinedCode : List _root_.Directive :=
+private def x64OpenCombinedCode : List Kraken.X64.Directive :=
   x64OpenCallerCert.code ++ x64OpenAddCert.code
 
-private def x64OpenCombinedLit : List _root_.Directive :=
+private def x64OpenCombinedLit : List Kraken.X64.Directive :=
   x64OpenCallerRaw.1 ++ x64OpenAddRaw.1
 
 private theorem x64OpenCombined_eq : x64OpenCombinedCode = x64OpenCombinedLit := by

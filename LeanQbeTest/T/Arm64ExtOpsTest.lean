@@ -25,6 +25,7 @@ section
 
 namespace LeanQbeTest.T.Arm64ExtOpsTest
 
+open Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Arm64
 open LeanQbe.T.Arm64.AsmV2

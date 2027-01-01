@@ -74,7 +74,8 @@ theorem evalEffectsMmio_append_log {w : Nat} (priv : PrivMode) (env : MmioEnv w)
     | M =>
       simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at h ⊢
       exact ⟨h.1, congrArg (· ++ sfx) h.2⟩
-  | divide_error | unaligned_sp _ | undefined _ => simp [evalEffectsMmio] at h
+  | divide_error | unaligned_sp _ | nonmem_rmw _ _ _ _ _ _ | undefined _ =>
+    simp [evalEffectsMmio] at h
 theorem mmioByteStep_append_log {cfg : Config} {img : ByteArray} {baseAddr : BitVec cfg.bits}
     {env : MmioEnv cfg.bits} {s s' : MmioState cfg.bits} (sfx : List (MmioEvent cfg.bits))
     (h : MmioByteStep cfg img baseAddr env s s') :
@@ -521,7 +522,9 @@ theorem boot0Step_mmio_lw {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32
   dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg, MemWidth.bytes]
   simp only [hAddr, hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl), hNone]
-  dsimp only [evalEffectsMmio]; rw [pc64_add_nat, bv32_zeroExtend_self, bv32_signExtend_self]
+  dsimp only [evalEffectsMmio, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+  rw [pc64_add_nat, bv32_zeroExtend_self, BitVec.ofInt_ofBytes_toBytes 32 4 rfl,
+    bv32_signExtend_self]
 theorem boot0Step_sram_sw {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32} {sz : Nat}
     {rs2 breg : Reg} {imm : Int64} {addr : BitVec 32} (hSram : SramMapped st.mach.data.dmem)
     (hPc : st.mach.pc = pc64 pc)

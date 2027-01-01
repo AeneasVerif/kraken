@@ -4,6 +4,8 @@ public import Kraken.AArch64.LabelSet
 public import Kraken.AArch64.Semantics
 meta import Lean.Elab.Tactic
 
+namespace Kraken.AArch64
+
 open Kraken (Labels)
 
 local syntax (name := unfoldOp) "unfold_op" ("at" ident)? : tactic
@@ -177,7 +179,6 @@ theorem Directive.interp_mono (d : Directive) (hb : ∀ l ∈ d.usedLabels, (L�
     @Directive.interp L₁ d s p next jmp = @Directive.interp L₂ d s p next jmp := by
   cases d with
   | instr i => exact Instr.interp_mono hL i hb s p next jmp
-  | word n _ => cases n <;> rfl
   | _ => rfl
 
 public
@@ -195,3 +196,5 @@ theorem Directives.interp_mono (ds : List (Kraken.Sized Directive))
         (fun s' => @Directives.interp L₂ ds s' pc' ret) :=
       funext fun s' => ih (fun c' hc' => hb c' (List.mem_cons_of_mem _ hc')) s' pc'
     exact Eq.trans hd (congrArg (fun k => @Directive.interp L₂ c.directive s ⟨pc, pc'⟩ k ret) htl)
+
+end Kraken.AArch64

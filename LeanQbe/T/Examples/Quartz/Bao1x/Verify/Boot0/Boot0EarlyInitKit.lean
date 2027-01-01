@@ -181,11 +181,9 @@ private theorem boot0Step_mmio_sw {env : MmioEnv 32} {st : MmioState 32} {pc : B
   simp only [hAddr, hVal, hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl)]
   rw [hNone]
-  dsimp only [evalEffectsMmio]
-  rw [pc64_add_nat]
+  dsimp only [evalEffectsMmio, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
   have hsw : val.setWidth 32 = val := by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-  have hze : val.zeroExtend 32 = val := by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-  rw [hsw, hze]
+  rw [pc64_add_nat, hsw, Int.toBytes_length, BitVec.ofInt_ofBytes_toBytes 32 4 rfl val]
 
 /-- Direct single-step execution of an aligned 32-bit SRAM `SW` (no MMIO event emitted, preserves
 `Bao1xMmioMemLayout` and `SramMapped`). -/

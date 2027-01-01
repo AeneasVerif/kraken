@@ -23,6 +23,7 @@ structure LayoutSpec (Instr Const : Type) where
   start : Int64
   instrSize : Nat → Nat
   instrSize_pos : ∀ i, 0 < instrSize i
+  alignSize : Nat → Nat := fun _ => 0
 
 namespace LayoutSpec
 
@@ -32,9 +33,12 @@ def size (L : LayoutSpec Instr Const) : Directive Instr Const → Nat → Nat
   | .label _, _ => 0
   | .byteArray arr, _ => arr.size
   | .word bytes _, _ => bytes
+  | .align _ _, i => L.alignSize i
+  | .nop _, i => L.instrSize i
+  | .nops bytes, _ => bytes
 
 @[reducible] def toLayout (L : LayoutSpec Instr Const) (p : Program Instr Const) : Layout p :=
-  ⟨L.start, L.instrSize, L.instrSize_pos⟩
+  ⟨L.start, L.instrSize, L.instrSize_pos, L.alignSize⟩
 
 /-- Definitionally `Layout.apply p (L.toLayout p)`, so `Host.exe = L.apply prog := rfl` survives.
 Keep non-reducible so `simp [apply_eq]` matches it. -/
@@ -65,7 +69,7 @@ theorem apply_getElem? (L : LayoutSpec Instr Const) (p : Program Instr Const) (i
 end LayoutSpec
 
 @[reducible] def Layout.toSpec {p : Program Instr Const} (l : Layout p) : LayoutSpec Instr Const :=
-  ⟨l.start, l.instrSize, l.instrSize_pos⟩
+  ⟨l.start, l.instrSize, l.instrSize_pos, l.alignSize⟩
 
 @[simp] theorem LayoutSpec.toLayout_toSpec (L : LayoutSpec Instr Const) (p : Program Instr Const) :
     (L.toLayout p).toSpec = L := rfl

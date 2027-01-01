@@ -14,7 +14,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 private theorem mem_x64Scratch_r10 : (Reg64.r10 : Reg64) ∈ x64Scratch := List.mem_cons_self
 private theorem mem_x64Scratch_r11 : (Reg64.r11 : Reg64) ∈ x64Scratch :=

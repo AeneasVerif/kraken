@@ -1,0 +1,24 @@
+[package]
+name = "bao-sim-host"
+version = "0.1.0"
+edition = "2024"
+description = "1.2 MiB hard-capped allocator, 4-core BIO crypto simulator, and zero-root virtual NIC for bao-httpd"
+
+[features]
+default = ["std", "sim"]
+std = ["dep:libc"]
+sim = ["dep:smoltcp", "dep:x25519-dalek", "dep:p256", "dep:aes-gcm", "dep:sha2"]
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+smoltcp = { version = "0.12", optional = true, default-features = false, features = [
+    "alloc",
+    "medium-ethernet",
+    "proto-ipv4",
+    "socket-tcp",
+] }
+x25519-dalek = { version = "2", optional = true, default-features = false, features = ["static_secrets"] }
+p256 = { version = "0.13", optional = true, default-features = false, features = ["ecdsa", "arithmetic"] }
+aes-gcm = { version = "0.10", optional = true, default-features = false, features = ["aes"] }
+sha2 = { version = "0.10", optional = true, default-features = false }
+libc = { version = "0.2", optional = true }

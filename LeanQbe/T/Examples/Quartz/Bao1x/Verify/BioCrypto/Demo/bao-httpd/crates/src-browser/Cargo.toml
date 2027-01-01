@@ -1,0 +1,18 @@
+[package]
+name = "src-browser"
+version = "0.1.0"
+edition = "2024"
+description = "Zero-alloc no_std compile-time XIP RRAM cgit-style source browser and reproducible /src.tar.gz for Baochip-1x"
+
+[features]
+default = ["embed-source"]
+embed-source = []
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+
+[build-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[dev-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

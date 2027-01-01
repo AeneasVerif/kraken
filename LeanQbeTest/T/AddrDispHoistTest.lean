@@ -51,6 +51,7 @@ section
 
 namespace LeanQbeTest.T.AddrDispHoistTest
 
+open Kraken.AArch64
 open LeanQbe.T
 
 /-! ## 1. LegalTarget Flag Checks -/

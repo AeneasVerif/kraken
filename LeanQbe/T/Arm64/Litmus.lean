@@ -23,6 +23,7 @@ public section
 namespace LeanQbe.T.Arm64.Litmus
 
 open Std Std.ExtHashMap
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Examples.Litmus LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64
 open Kraken (Labels)

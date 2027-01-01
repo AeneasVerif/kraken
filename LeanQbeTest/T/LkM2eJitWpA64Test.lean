@@ -35,6 +35,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.LkM2eJitWpA64Test
 
+open Kraken.AArch64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.Native
 open LeanQbe.T.Examples.LeanKernel.Accel

@@ -59,7 +59,8 @@ private theorem effects_all_mono {Data : Type} {w : Nat} {e : Kraken.Effects Dat
   | done s => exact hImp s hAll
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact ih () hAll
-  | nonmem_load _ _ _ _ _ | nonmem_store _ _ _ _ _ | divide_error | unaligned_sp _
+  | nonmem_load _ _ _ _ _ | nonmem_store _ _ _ _ _ | nonmem_rmw _ _ _ _ _ _
+  | divide_error | unaligned_sp _
   | gp_unaligned _ _ | unimplemented _ => exact False.elim hAll
   | undefined _ ih => exact fun v => ih v (hAll v)
 private theorem all_require_read {Data : Type} {w : Nat} (a sz : BitVec w)

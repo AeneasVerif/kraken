@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open Std Std.ExtHashMap
+open Std Std.ExtHashMap Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Arm64
@@ -82,21 +82,21 @@ public theorem ImageOk.of_checkValidNat {arch : NativeArch} {n len : Nat}
 
 /-- `ImageOk` of an image assembled by `assembleArm64CodeImage`. -/
 public theorem ImageOk.of_build {choices : Arm64.AsmV2.RelaxChoices} {globals : List String}
-    {code : _root_.Program} {img : CodeImage}
+    {code : Program} {img : CodeImage}
     (hbuild : assembleArm64CodeImage choices globals code = .ok img) : ImageOk img globals := by
   obtain ⟨_, _, _, _, _, hsz, _, hcov⟩ :=
     assembleArm64CodeImage_spec choices globals code img hbuild
   exact ⟨hsz, hcov⟩
 
 /-- `hostOf` hosts `code` as the image `img`. -/
-@[expose] public def HostsImage (img : CodeImage) (code : _root_.Program)
+@[expose] public def HostsImage (img : CodeImage) (code : Program)
     (hostOf : Int64 → _root_.Host) : Prop :=
   ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
     code.IsInfixAt (hostOf base).prog 0 ∧
       Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img base (hostOf base)
 
 /-- The host family of an `assembleArm64CodeImage` build hosts the assembled program. -/
-public theorem hostsImage_of_build (globals : List String) (code : _root_.Program)
+public theorem hostsImage_of_build (globals : List String) (code : Program)
     (img : CodeImage) (hbuild : assembleArm64CodeImage {} globals code = .ok img) :
     HostsImage img code (arm64V2HostOfBuild {} globals code img hbuild) := fun base hfit => by
   obtain ⟨hprog, _, hload⟩ := arm64V2HostOfBuild_loaded {} globals code img hbuild base hfit
@@ -104,7 +104,7 @@ public theorem hostsImage_of_build (globals : List String) (code : _root_.Progra
     hload⟩
 
 /-- `noLitAddrProg` on an `assembleArm64CodeImage` host family reduces to `code`. -/
-public theorem noLitAddr_of_build (globals : List String) (code : _root_.Program)
+public theorem noLitAddr_of_build (globals : List String) (code : Program)
     (img : CodeImage) (hbuild : assembleArm64CodeImage {} globals code = .ok img)
     (hno : noLitAddrProg code = true) :
     ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
@@ -128,7 +128,7 @@ public theorem noLitAddrProg_poolTail (d : ImageCheck.ImageLit) :
   dsimp only [noLitAddrDir]; rw [u64ToLEBytes_size v]; decide
 
 /-- `noLitAddrProg` on an `ImageCheck.imageHostOf` family reduces to `dirs` in `O(1)`. -/
-public theorem noLitAddrProg_imageHostOf {dirs : _root_.Program} {d : ImageCheck.ImageLit}
+public theorem noLitAddrProg_imageHostOf {dirs : Program} {d : ImageCheck.ImageLit}
     {globals : List String} (h : ImageCheck.checkImageCore dirs d globals = true)
     (hno : noLitAddrProg dirs = true) (base : Int64) :
     noLitAddrProg (ImageCheck.imageHostOf h base).prog = true := by

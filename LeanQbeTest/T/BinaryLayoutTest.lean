@@ -10,19 +10,21 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.BinaryLayoutTest
 
+open Kraken.X64
+
 private abbrev jmpTo (L : Label) : Directive :=
   .instr (.regular .W64 .W64 (.jmp (.rel (.sub (.label L) .after_current_instruction))))
 
-private abbrev jmpReg (r : _root_.Reg .W64) : Directive :=
+private abbrev jmpReg (r : Kraken.X64.Reg .W64) : Directive :=
   .instr (.regular .W64 .W64 (.jmp (.reg r)))
 
 private abbrev dirRet : Directive := .instr (.regular .W64 .W64 .ret)
 
-private def sampleProg : _root_.Program :=
+private def sampleProg : Kraken.X64.Program :=
   [ .label "entry"
   , jmpTo "step2"
   , .label "step2"
-  , jmpReg _root_.Reg.rax
+  , jmpReg Kraken.X64.Reg.rax
   , .label "step3"
   , dirRet
   ]
@@ -57,11 +59,11 @@ private theorem sampleHost_labelsUnique :
   LeanQbe.T.Amd64.x64HostOfBinary_labelsUnique (Int64.ofInt 0x401000) sampleSizes
     sampleSizes_pos sampleProg_small sampleProg_nodup
 
-private theorem step_ok (s0 : _root_.MachineData) (ra : Int64)
+private theorem step_ok (s0 : Kraken.X64.MachineData) (ra : Int64)
     (R : _root_.DataMem → Prop)
-    (hrax : s0.regs.get _root_.Reg.rax = (_root_.Host.addrOf 4).toBitVec)
+    (hrax : s0.regs.get Kraken.X64.Reg.rax = (_root_.Host.addrOf 4).toBitVec)
     (hmem : s0.dmem =⋆ Eq (ra.toUInt64.At s0.regs.rsp.toBitVec) ⋆ R) :
-    Eventually (_root_.step1 _root_.Host.exe)
+    Eventually (Kraken.X64.step1 _root_.Host.exe)
       (fun st => st.pc = ra ∧ st.data.regs.rsp = s0.regs.rsp + 8)
       ⟨s0, _root_.Host.addrOf 0⟩ := by
   refine _root_.Host.eventually_of_interp_cps (i := 0) (by rfl) ?_
@@ -87,7 +89,7 @@ private theorem step_ok (s0 : _root_.MachineData) (ra : Int64)
   dsimp only [Directive.interp, Instr.interp, Operation.interp]
   simp only [Kraken.Effects.All]
   have hmem' : (Eq (ra.toUInt64.At (s0.regs.get64 .rsp)) ⋆ R) s0.dmem := hmem
-  rw [_root_.load_sep _ _ .W64 _ ra.toUInt64.toBytes R hmem' (UInt64.toBytes_length _),
+  rw [Kraken.X64.load_sep _ _ .W64 _ ra.toUInt64.toBytes R hmem' (UInt64.toBytes_length _),
     Kraken.Effects.All_require_read_access]
   have hra : BitVec.ofInt 64 (Int.ofBytes ra.toUInt64.toBytes) = ra.toBitVec :=
     BitVec.ofInt_ofBytes_toBytes 64 8 rfl ra.toBitVec

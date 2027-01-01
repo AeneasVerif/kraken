@@ -23,6 +23,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 open Std Std.ExtHashMap
 
 /-! ## 1. `UInt32` Arithmetic & `compileModuleLoop0` Decomposition -/
@@ -406,7 +407,7 @@ theorem compileModuleLoop0_code_labels (symName : Sym0 → Sym) :
       exact hrest_pred (i - c.length) l hi
 
 /-- All label symbols defined in a list of x64 `Directive`s. -/
-@[expose] def dirLabels0 (p : List _root_.Directive) : List Sym :=
+@[expose] def dirLabels0 (p : List Kraken.X64.Directive) : List Sym :=
   p.filterMap fun | .label l => some l | _ => none
 
 private theorem dirLabels0_map_label (xs : List Sym) :
@@ -418,11 +419,11 @@ private theorem dirLabels0_map_label (xs : List Sym) :
     exact congrArg (x :: ·) ih
 
 /-- Any label directive at index `i` of `p` belongs to `dirLabels0 p`. -/
-theorem mem_dirLabels0_of_getElem? {p : List _root_.Directive} {i : Nat} {l : Sym}
+theorem mem_dirLabels0_of_getElem? {p : List Kraken.X64.Directive} {i : Nat} {l : Sym}
     (hi : p[i]? = some (x64Frame.label l)) : l ∈ dirLabels0 p :=
   List.mem_filterMap.mpr ⟨.label l, List.mem_of_getElem? hi, rfl⟩
 
-private theorem getElem?_label_inj_of_dirLabels0_nodup {p : List _root_.Directive}
+private theorem getElem?_label_inj_of_dirLabels0_nodup {p : List Kraken.X64.Directive}
     {i j : Nat} {l : Sym} (hnd : (dirLabels0 p).Nodup)
     (hi : p[i]? = some (x64Frame.label l)) (hj : p[j]? = some (x64Frame.label l)) : i = j := by
   induction p generalizing i j with
@@ -445,7 +446,7 @@ private theorem getElem?_label_inj_of_dirLabels0_nodup {p : List _root_.Directiv
           cases hj; rw [List.getElem?_cons_succ] at hi
           exact absurd (mem_dirLabels0_of_getElem? hi) hnd'.1
         | succ j' => exact congrArg Nat.succ (ih hnd'.2 hi hj)
-    | instr _ | byteArray _ | word _ _ =>
+    | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
       cases i with
       | zero => cases hi
       | succ i' =>
@@ -456,7 +457,7 @@ private theorem getElem?_label_inj_of_dirLabels0_nodup {p : List _root_.Directiv
 /-- `x64ScalarTarget.LabelsUnique` and exit `Defined` for any host whose program is
 `code ++ exitSyms.map x64Frame.label ++ extProg`. -/
 theorem compileModuleLoop0_host_labelsUnique_linked {symName : Sym0 → Sym} {fns : List TFlatFn0}
-    {idx0 maxSl : UInt32} {exitSyms : List Sym} {extProg : List _root_.Directive} {h : Host}
+    {idx0 maxSl : UInt32} {exitSyms : List Sym} {extProg : List Kraken.X64.Directive} {h : Host}
     (hprog : x64ScalarMach.prog h =
       toAmd64Program symName (compileModuleLoop0 fns idx0 maxSl []).1 ++
         exitSyms.map x64Frame.label ++ extProg)
@@ -1268,7 +1269,7 @@ theorem leanqbe0Compile_fnSpec {h : Host} {symName : Sym0 → Sym} {Γ : Env}
   obtain ⟨hl, rfl, _⟩ := legalMod0_eq_zero_of_leanqbe0Compile hc
   exact compileModuleLoop0_sound hl hg hinf hu hmod_bd hext hexits hwp
 
-theorem layoutOf_congr {p q : List _root_.Directive} (heq : p = q)
+theorem layoutOf_congr {p q : List Kraken.X64.Directive} (heq : p = q)
     (hp : x64ScalarProgSmall p = true) (hq : x64ScalarProgSmall q = true) :
     x64ScalarLayout.layoutOf p hp = x64ScalarLayout.layoutOf q hq := by
   subst heq; rfl
@@ -1278,7 +1279,7 @@ theorem layoutOf_congr {p q : List _root_.Directive} (heq : p = q)
 have concrete definitions and `FnSpec` contracts inside `h`. -/
 theorem leanqbe0Compile_sound_linked_layout {symName : Sym0 → Sym} {Γ : Env} {mod : TFlatModule0}
     {dirs : List Dir0} {maxSl : UInt32} {nX : Nat} {bound : Sym0 → Nat}
-    (extProg : List _root_.Directive)
+    (extProg : List Kraken.X64.Directive)
     (hc : leanqbe0Compile mod = .ok dirs maxSl) (hg : mod.okGuardsFull = true)
     (hnd : (mod.fns.map (fun fn => symName fn.name) ++ mod.exits.map symName ++
       dirLabels0 extProg).Nodup)

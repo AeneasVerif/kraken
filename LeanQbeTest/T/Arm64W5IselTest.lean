@@ -38,6 +38,7 @@ section
 
 namespace LeanQbeTest.T.Arm64W5IselTest
 
+open Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Arm64
 open LeanQbeTest.T.RegaTestKit

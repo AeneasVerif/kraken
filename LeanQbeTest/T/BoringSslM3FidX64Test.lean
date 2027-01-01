@@ -157,7 +157,7 @@ private noncomputable def x64BsslCert :
     DirectCertGen x64Target bsslDirectCtx bsslTls13NativeMod [] [] 0 32768 :=
   DirectCertGen.mk x64Chunks x64Bssl_linkOk natMod_fns_split x64Bssl_maxBnd
 
-private def x64BsslCode : List _root_.Directive :=
+private def x64BsslCode : List Kraken.X64.Directive :=
   [ X64S0.code, X64S1.code, X64S2.code, X64S3.code, X64S4.code
   , X64S5.code, X64S6.code, X64S7.code, X64S8.code, X64S8b.code
   , X64S8c.code, X64S8d.code, X64S9.code, X64S10.code, X64S11.code
@@ -989,7 +989,7 @@ private def x64CtHints : List x64Isa.Hints :=
     let hs := bsslx64ct_module.fns.map fun f => Spill.hints x64Isa f []
     return Lean.toExpr hs
 
-private def x64CtCode : List _root_.Directive :=
+private def x64CtCode : List Kraken.X64.Directive :=
   by_elab
     match compileModuleGenDirectAux ctCtx x64Isa x64Isa.frame.raBytes [] [] 0
         bsslx64ct_module.fns x64CtHints with

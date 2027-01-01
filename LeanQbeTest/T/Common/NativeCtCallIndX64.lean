@@ -26,6 +26,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Common.NativeCtCallIndX64
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Amd64 LeanQbe.T.Amd64.Native
 
 private noncomputable def entrySecRdiPubRsi : CtEnv :=

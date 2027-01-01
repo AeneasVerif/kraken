@@ -43,8 +43,30 @@ from typing import Any, Callable, Iterable, Sequence, Union
 
 try:
     from . import _build
+    from . import _strict_backend as _sb
 except ImportError:
     import _build  # type: ignore[no-redef]
+    import _strict_backend as _sb  # type: ignore[no-redef]
+
+StrictUnsupportedError = _sb.StrictUnsupportedError
+is_strict_verified_only = _build.is_strict_verified_only_env
+PYBS_FILLET_ROUNDED = _sb.PYBS_FILLET_ROUNDED
+PYBS_FILLET_1EDGE = _sb.PYBS_FILLET_1EDGE
+PYBS_FILLET_4TOP = _sb.PYBS_FILLET_4TOP
+PYBS_PRESET_STEINMETZ = _sb.PYBS_PRESET_STEINMETZ
+PYBS_PRESET_SPHERE_IN_BOX_VOID = _sb.PYBS_PRESET_SPHERE_IN_BOX_VOID
+PYBS_PRESET_HOLLOW_SPHERE_VOID = _sb.PYBS_PRESET_HOLLOW_SPHERE_VOID
+PYBS_PRESET_TORUS_SPHERE_DIFF = _sb.PYBS_PRESET_TORUS_SPHERE_DIFF
+PYBS_PRESET_CONE_CYL_INTER = _sb.PYBS_PRESET_CONE_CYL_INTER
+PYBS_PRESET_OBLIQUE_ELLIPSE = _sb.PYBS_PRESET_OBLIQUE_ELLIPSE
+cyclotomic_frame = _sb.cyclotomic_frame
+sturm_count_i64 = _sb.sturm_count_i64
+vkssi_project_cyl_pair = _sb.vkssi_project_cyl_pair
+vkab_check_pinch_and_escalation = _sb.vkab_check_pinch_and_escalation
+vkcad3d_check_convex_containment = _sb.vkcad3d_check_convex_containment
+vkcad3d_check_2d_loop_simple = _sb.vkcad3d_check_2d_loop_simple
+vkcad3d_run_tangent_cad_demo = _sb.vkcad3d_run_tangent_cad_demo
+reject_freeform = _sb.reject_freeform
 
 NumberLike = Union[int, float, Fraction, Decimal, str]
 
@@ -758,6 +780,11 @@ def _bind_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
 
 
 def _get_lib() -> ctypes.CDLL:
+    if is_strict_verified_only():
+        raise StrictUnsupportedError(
+            "BREP_STRICT_VERIFIED_ONLY=1: legacy C11 bridge (libpybrep_bridge.so) is forbidden; "
+            "only verified x86-64 libpybrep_strict.so operations are permitted"
+        )
     global _LIB
     if _LIB is not None:
         return _LIB
@@ -1522,6 +1549,8 @@ def quad_sgn(a: NumberLike, b: NumberLike, d: int) -> int:
 
 def backend_info() -> dict[str, Any]:
     """Return active backend capabilities and compiled library metadata."""
+    if is_strict_verified_only():
+        return _sb.strict_backend_info()
     lib = _get_lib()
     caps = int(lib.pyb_capabilities())
     max_deg = int(lib.pyb_max_field_deg())
@@ -1556,6 +1585,8 @@ def backend_info() -> dict[str, Any]:
 
 def verified_x64_stats() -> dict[str, Any]:
     """Return live verified x86-64 machine-code symbol invocation statistics."""
+    if is_strict_verified_only():
+        return _sb.strict_x64_stats()
     lib = _get_lib()
     ctx = _get_ctx()
     st = _PybVerifiedX64Stats()
@@ -1623,6 +1654,9 @@ def _require_uint_range(val: Any, name: str, max_val: int) -> int:
 
 def reset_verified_x64_stats() -> None:
     """Reset live verified x86-64 machine-code invocation counters."""
+    if is_strict_verified_only():
+        _sb.reset_strict_x64_stats()
+        return
     lib = _get_lib()
     ctx = _get_ctx()
     lib.pyb_verified_x64_stats_reset(ctx)
@@ -1786,14 +1820,15 @@ def _ensure_ccw_poly(pts: Sequence[tuple[Fraction, Fraction]]) -> list[tuple[Fra
 
 
 class Solid:
-    """Owned handle to an exact algebraic `BrepShell`."""
+    """Owned handle to an exact algebraic `BrepShell` (or strict verified `PybsShell`)."""
 
-    __slots__ = ("_ptr",)
+    __slots__ = ("_ptr", "_strict")
 
-    def __init__(self, ptr: int) -> None:
+    def __init__(self, ptr: int, *, _strict: bool = False) -> None:
         if not ptr:
             raise ValueError("Cannot construct Solid from NULL pointer")
         self._ptr: int | None = int(ptr)
+        self._strict: bool = bool(_strict)
 
     def _require_ptr(self) -> int:
         if not self._ptr:
@@ -1804,7 +1839,10 @@ class Solid:
         ptr = self._ptr
         if ptr:
             self._ptr = None
-            if _LIB is not None:
+            if self._strict:
+                if _sb._STRICT_LIB is not None:
+                    _sb._STRICT_LIB.pybs_shell_free(ptr)
+            elif _LIB is not None:
                 _LIB.pyb_shell_free(ptr)
 
     def __enter__(self) -> "Solid":
@@ -1829,7 +1867,6 @@ class Solid:
         y1: NumberLike,
         z1: NumberLike,
     ) -> "Solid":
-        lib = _get_lib()
         vals = [
             *rat_to_i64_pair(x0),
             *rat_to_i64_pair(y0),
@@ -1838,6 +1875,9 @@ class Solid:
             *rat_to_i64_pair(y1),
             *rat_to_i64_pair(z1),
         ]
+        if is_strict_verified_only():
+            return cls(_sb.strict_make_box_ptr(vals), _strict=True)
+        lib = _get_lib()
         ptr = lib.pyb_make_box_rat(*vals)
         if not ptr:
             raise ValueError(f"Degenerate box [{x0},{x1}] x [{y0},{y1}] x [{z0},{z1}]")
@@ -1852,6 +1892,8 @@ class Solid:
         z1: NumberLike,
         radius: NumberLike,
     ) -> "Solid":
+        if is_strict_verified_only():
+            return cls(_sb.strict_make_cyl_ptr(as_rat(cx), as_rat(cy), as_rat(z0), as_rat(z1), as_rat(radius)), _strict=True)
         lib = _get_lib()
         vals = [
             *rat_to_i64_pair(cx),
@@ -1873,6 +1915,10 @@ class Solid:
         z1: NumberLike,
         radius: NumberLike,
     ) -> "Solid":
+        if is_strict_verified_only():
+            if not center.is_rational:
+                raise StrictUnsupportedError("Strict analytic cylinder requires rational/integer center")
+            return cls.make_cylinder(center.x0, center.y0, z0, z1, radius)
         lib = _get_lib()
         c_pt = center._to_c()
         vals = [*rat_to_i64_pair(z0), *rat_to_i64_pair(z1), *rat_to_i64_pair(radius)]
@@ -1960,6 +2006,8 @@ class Solid:
         cz: NumberLike,
         radius: NumberLike,
     ) -> "Solid":
+        if is_strict_verified_only():
+            return cls(_sb.strict_make_sphere_ptr(as_rat(cx), as_rat(cy), as_rat(cz), as_rat(radius)), _strict=True)
         lib = _get_lib()
         vals = [
             *rat_to_i64_pair(cx),
@@ -1993,13 +2041,78 @@ class Solid:
             yn[i], yd[i] = rat_to_i64_pair(py)
         z0n, z0d = rat_to_i64_pair(z0)
         z1n, z1d = rat_to_i64_pair(z1)
+        if is_strict_verified_only():
+            ptr = _sb.get_strict_lib().pybs_make_extruded_poly_z_rat(
+                xn, xd, yn, yd, n, z0n, z0d, z1n, z1d
+            )
+            if not ptr:
+                raise ValueError("Degenerate strict extruded polygon")
+            return cls(ptr, _strict=True)
         lib = _get_lib()
         ptr = lib.pyb_make_extruded_poly_z_rat(xn, xd, yn, yd, n, z0n, z0d, z1n, z1d)
         if not ptr:
             raise ValueError("Degenerate extruded polygon")
         return cls(ptr)
 
+    @classmethod
+    def make_extruded_holed_poly(
+        cls,
+        loops: Sequence[tuple[Sequence[tuple[int, int]], bool]],
+        z0: int,
+        z1: int,
+        scale_den: int = 1,
+    ) -> "Solid":
+        return cls(_sb.strict_make_extruded_holed_poly(loops, z0, z1, scale_den), _strict=True)
+
+    @classmethod
+    def make_chamfered_box(
+        cls, x0: int, y0: int, z0: int, x1: int, y1: int, z1: int, setback: int, *,
+        top_edge_mask: int = 0xF, scale_den: int = 1,
+    ) -> "Solid":
+        ptr = _sb.get_strict_lib().pybs_make_chamfered_box_i64(
+            int(x0), int(y0), int(z0), int(x1), int(y1), int(z1), int(setback), int(top_edge_mask), int(scale_den)
+        )
+        if not ptr:
+            raise ValueError("Degenerate strict chamfered box")
+        return cls(ptr, _strict=True)
+
+    @classmethod
+    def make_eroded_box(
+        cls, x0: int, y0: int, z0: int, x1: int, y1: int, z1: int, radius: int, *, scale_den: int = 1
+    ) -> "Solid":
+        ptr = _sb.get_strict_lib().pybs_make_eroded_box_i64(
+            int(x0), int(y0), int(z0), int(x1), int(y1), int(z1), int(radius), int(scale_den)
+        )
+        if not ptr:
+            raise ValueError("Degenerate strict eroded box")
+        return cls(ptr, _strict=True)
+
+    @classmethod
+    def make_filleted_box(
+        cls, x0: int, y0: int, z0: int, x1: int, y1: int, z1: int, r: int, *,
+        mode: int = PYBS_FILLET_ROUNDED, scale_den: int = 1,
+    ) -> "Solid":
+        ptr = _sb.get_strict_lib().pybs_make_filleted_box(
+            int(x0), int(y0), int(z0), int(x1), int(y1), int(z1), int(r), int(mode), int(scale_den)
+        )
+        if not ptr:
+            raise ValueError("VKernelFillet rejected filleted box parameters")
+        return cls(ptr, _strict=True)
+
+    @classmethod
+    def make_analytic_preset(cls, preset_id: int, p0: int = 0, p1: int = 0, p2: int = 0) -> "Solid":
+        err = ctypes.create_string_buffer(256)
+        ptr = _sb.get_strict_lib().pybs_make_analytic_preset(int(preset_id), int(p0), int(p1), int(p2), err, len(err))
+        if not ptr:
+            raise ValueError(err.value.decode("utf-8", errors="replace") or "Analytic preset failed")
+        return cls(ptr, _strict=True)
+
     def clone(self) -> "Solid":
+        if self._strict:
+            ptr = _sb.get_strict_lib().pybs_shell_clone(self._require_ptr())
+            if not ptr:
+                raise RuntimeError("Failed to clone strict Solid")
+            return Solid(ptr, _strict=True)
         lib = _get_lib()
         ptr = lib.pyb_shell_clone(self._require_ptr())
         if not ptr:
@@ -2008,6 +2121,13 @@ class Solid:
 
     def _bool_op(self, other: Union["Solid", "Workplane"], op: int) -> "Solid":
         rhs = _unwrap_solid(other)
+        if self._strict or rhs._strict:
+            if not (self._strict and rhs._strict):
+                raise StrictUnsupportedError("Cannot mix strict and non-strict Solid handles")
+            ptr, reason = _sb.strict_bool_raw(self._require_ptr(), rhs._require_ptr(), op)
+            if not ptr:
+                raise BooleanError(reason)
+            return Solid(ptr, _strict=True)
         lib = _get_lib()
         ctx = _get_ctx()
         cert_ok = ctypes.c_int(0)
@@ -2049,14 +2169,68 @@ class Solid:
             if dy is None or dz is None:
                 raise ValueError("translate requires (dx, dy, dz)")
             dx, vy, vz = vec_or_dx, dy, dz
-        lib = _get_lib()
         vals = [*rat_to_i64_pair(dx), *rat_to_i64_pair(vy), *rat_to_i64_pair(vz)]
+        if self._strict:
+            ptr = _sb.get_strict_lib().pybs_translate_rat(self._require_ptr(), *vals)
+            if not ptr:
+                raise RuntimeError("Strict exact translation failed")
+            return Solid(ptr, _strict=True)
+        lib = _get_lib()
         ptr = lib.pyb_translate_rat(self._require_ptr(), *vals)
         if not ptr:
             raise RuntimeError("Exact rational translation failed")
         return Solid(ptr)
 
+    def rotate_z_cayley(self, p: int, q: int, cx: int = 0, cy: int = 0, cz: int = 0) -> "Solid":
+        if not self._strict:
+            raise StrictUnsupportedError("rotate_z_cayley requires a strict verified Solid")
+        ptr = _sb.get_strict_lib().pybs_rotate_z_cayley(
+            self._require_ptr(), int(p), int(q), int(cx), int(cy), int(cz)
+        )
+        if not ptr:
+            raise ValueError("Strict Cayley Z-rotation failed")
+        return Solid(ptr, _strict=True)
+
+    def mirror_plane(self, nx: int, ny: int, nz: int, d: int = 0) -> "Solid":
+        if not self._strict:
+            raise StrictUnsupportedError("mirror_plane requires a strict verified Solid")
+        ptr = _sb.get_strict_lib().pybs_mirror_plane(
+            self._require_ptr(), int(nx), int(ny), int(nz), int(d)
+        )
+        if not ptr:
+            raise ValueError("Strict mirror plane failed")
+        return Solid(ptr, _strict=True)
+
+    def linear_array(self, dx: int, dy: int, dz: int, count: int) -> "Solid":
+        if not self._strict:
+            raise StrictUnsupportedError("linear_array requires a strict verified Solid")
+        ptr = _sb.get_strict_lib().pybs_linear_array(
+            self._require_ptr(), int(dx), int(dy), int(dz), int(count)
+        )
+        if not ptr:
+            raise ValueError("Strict linear array failed")
+        return Solid(ptr, _strict=True)
+
+    def run_hlr(
+        self,
+        cam_i64: Sequence[int] = (0, 0, 0, -2, 1, 2, 1, -2, 2, 2, 2, 1, 3),
+        *,
+        include_creases: bool = True,
+        include_hidden: bool = True,
+    ) -> dict[str, Any]:
+        if not self._strict:
+            raise StrictUnsupportedError("run_hlr requires a strict verified Solid")
+        return _sb.run_hlr_on_ptr(
+            self._require_ptr(),
+            cam_i64,
+            include_creases=include_creases,
+            include_hidden=include_hidden,
+        )
+
     def stats(self) -> TopologyStats:
+        if self._strict:
+            r = _sb.strict_stats_raw(self._require_ptr())
+            return TopologyStats(field=FieldInfo.from_raw(0, 1, 1, 1), **r)
         lib = _get_lib()
         st = _PybShellStats()
         if not lib.pyb_shell_stats(self._require_ptr(), ctypes.byref(st)):
@@ -2082,9 +2256,14 @@ class Solid:
 
     def minpoly_str(self) -> str:
         """Return the exact primitive minimal polynomial `M(z)` of this solid's field."""
+        if self._strict:
+            return "z"
         return shell_minpoly_str(self)
 
     def to_mesh(self, segs_per_quad: int = 16) -> MeshData:
+        if self._strict:
+            pos, nrm, fids, n, wt = _sb.strict_mesh_raw(self._require_ptr(), segs_per_quad)
+            return MeshData(positions=pos, normals=nrm, face_ids=fids, n_tris=n, watertight_ok=wt)
         lib = _get_lib()
         ctx = _get_ctx()
         buf = _PybMeshBuf()
@@ -2120,8 +2299,17 @@ class Solid:
         norm_schema = str(schema).strip().lower()
         if norm_schema not in ("ap214", "ap242"):
             raise ValueError(f"Unsupported STEP schema '{schema}' (expected 'ap214' or 'ap242')")
-        lib = _get_lib()
         out_path = os.fspath(path)
+        if self._strict:
+            r = _sb.strict_export_step_raw(self._require_ptr(), out_path, norm_schema)
+            return StepReport(
+                ok=r["ok"], path=out_path, n_cartesian_points=0, n_vertex_points=0, n_edge_curves=0,
+                n_oriented_edges=0, n_edge_loops=0, n_advanced_faces=0, n_closed_shells=r["n_closed_shells"],
+                n_degenerate_edges=0, n_naked_edges=0, n_broken_loops=0, n_collapsed_verts=0,
+                fail_reason=r["fail_reason"], step_verified_x64=r["step_verified_x64"],
+                step_export_v2_used=r["step_export_v2_used"], schema=norm_schema, x64_err_code=r["x64_err_code"],
+            )
+        lib = _get_lib()
         rep = _PybStepOut()
         lib.pyb_export_step_ex(
             self._require_ptr(),
@@ -2165,6 +2353,11 @@ class Solid:
 
     def export_step_canonical_x64(self, cap: int = 262144) -> bytes:
         """Emit canonical STEP AP214 bytes directly via verified x86-64 `NativeBRepStepExport`."""
+        if self._strict:
+            data, rep = self.export_step_bytes(schema="ap214")
+            if not rep.ok:
+                raise RuntimeError(rep.fail_reason or "strict canonical STEP export failed")
+            return data
         lib = _get_lib()
         buf = (ctypes.c_uint8 * int(cap))()
         out_len = ctypes.c_size_t(0)
@@ -2191,9 +2384,14 @@ class Solid:
             if y is None or z is None:
                 raise ValueError("Point requires (x, y, z)")
             px, py, pz = pt_or_x, y, z
+        vals = [*rat_to_i64_pair(px), *rat_to_i64_pair(py), *rat_to_i64_pair(pz)]
+        if self._strict:
+            res = int(_sb.get_strict_lib().pybs_point_in_solid_rat(self._require_ptr(), *vals))
+            if res < 0:
+                raise RuntimeError("Strict point-in-solid classification failed")
+            return res
         lib = _get_lib()
         ctx = _get_ctx()
-        vals = [*rat_to_i64_pair(px), *rat_to_i64_pair(py), *rat_to_i64_pair(pz)]
         res = int(lib.pyb_point_in_solid_rat(ctx, self._require_ptr(), *vals))
         if res < 0:
             raise RuntimeError("Point-in-solid classification failed")
@@ -2589,8 +2787,17 @@ class Workplane:
 
 def verify_step_file_x64(path: str | os.PathLike[str], *, strict: bool = True) -> StepReport:
     """Verify a `.step` file on disk via live verified x86-64 `NativeBRepStepVerify`."""
-    lib = _get_lib()
     in_path = os.fspath(path)
+    if is_strict_verified_only():
+        r = _sb.verify_step_file_strict(in_path, strict=strict)
+        return StepReport(
+            ok=r["ok"], path=in_path, n_cartesian_points=0, n_vertex_points=0, n_edge_curves=0,
+            n_oriented_edges=0, n_edge_loops=0, n_advanced_faces=0, n_closed_shells=1 if r["ok"] else 0,
+            n_degenerate_edges=0, n_naked_edges=0, n_broken_loops=0, n_collapsed_verts=0,
+            fail_reason=r["fail_reason"], step_verified_x64=r["x64_verified"],
+            step_export_v2_used=False, schema="strict" if strict else "compat", x64_err_code=r["x64_err_code"],
+        )
+    lib = _get_lib()
     rep = _PybStepOut()
     lib.pyb_verify_step_file_x64(
         in_path.encode("utf-8"), 1 if strict else 0, ctypes.byref(rep)

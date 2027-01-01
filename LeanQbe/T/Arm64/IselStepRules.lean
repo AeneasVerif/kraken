@@ -24,6 +24,8 @@ public section
 
 namespace LeanQbe.T.Arm64
 
+open Kraken.AArch64
+
 /-! ## 1. Shared AArch64 `Frame` & `Program.wp` Combinators -/
 
 theorem armFrame_maskAll (s s' : MachineData) {gClob : List Reg}
@@ -70,28 +72,31 @@ theorem loadAll_iff {s : MachineData} {addr : BitVec 64} {w : MemWidth}
     {ret : w.type → MachineData → Effects} {post : MachineState → Prop} :
     (s.load addr w ret).All post ↔
       ∃ i, Mem.loadInt s.dmem addr w.bytes = some i ∧ (ret (.ofInt w.bits i) s).All post := by
-  dsimp only [MachineData.load]; rw [Kraken.Effects.All_require_read_access]
-  cases Mem.loadInt s.dmem addr w.bytes with
+  simp only [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes, Mem.loadInt]
+  rw [Kraken.Effects.All_require_read_access]
+  cases Mem.loadBytes s.dmem addr w.bytes with
   | none =>
-    dsimp only [Kraken.Effects.All]
+    dsimp only [Kraken.Effects.All, Option.map]
     exact Iff.intro False.elim (fun ⟨_, h, _⟩ => (nomatch h))
-  | some i =>
-    dsimp only
-    exact Iff.intro (fun h => ⟨i, rfl, h⟩) (fun ⟨_, h, hp⟩ => Option.some.inj h ▸ hp)
+  | some bs =>
+    dsimp only [Option.map, BitVec.ofBytes]
+    exact Iff.intro (fun h => ⟨Int.ofBytes bs, rfl, h⟩) (fun ⟨_, h, hp⟩ => Option.some.inj h ▸ hp)
 
 theorem storeAll_iff {s : MachineData} {addr : BitVec 64} {w : MemWidth}
     {v : w.type} {next : MachineData → Effects} {post : MachineState → Prop} :
     (s.store addr v next).All post ↔
       (∃ i, Mem.loadInt s.dmem addr w.bytes = some i) ∧
         (next { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post := by
-  dsimp only [MachineData.store]; rw [Kraken.Effects.All_require_write_access]
-  cases Mem.loadInt s.dmem addr w.bytes with
+  simp only [MachineData.store, MachineData.storeBytes, Kraken.Effects.storeBytes,
+    Mem.loadInt, Mem.storeInt, BitVec.toBytes]
+  rw [Int.toBytes_length, Kraken.Effects.All_require_write_access]
+  cases Mem.loadBytes s.dmem addr w.bytes with
   | none =>
-    dsimp only [Kraken.Effects.All]
+    dsimp only [Kraken.Effects.All, Option.map]
     exact Iff.intro False.elim (fun ⟨⟨_, h⟩, _⟩ => (nomatch h))
-  | some i =>
-    dsimp only
-    exact Iff.intro (fun h => ⟨⟨i, rfl⟩, h⟩) (fun ⟨_, hp⟩ => hp)
+  | some bs =>
+    dsimp only [Option.map]
+    exact Iff.intro (fun h => ⟨⟨Int.ofBytes bs, rfl⟩, h⟩) (fun ⟨_, hp⟩ => hp)
 
 theorem checkSP_any_eq (a : AddrExpr) (s : MachineData) (k : Effects)
     (post : MachineState → Prop) :

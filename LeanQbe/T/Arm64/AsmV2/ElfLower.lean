@@ -65,6 +65,8 @@ public structure LayoutPlan where
       throw "ElfLower: .byteArray directive is not supported in AArch64 code stream"
     | .word _ _ =>
       throw "ElfLower: .word directive is not supported in AArch64 code stream"
+    | .align _ _ | .nop _ | .nops _ =>
+      throw "ElfLower: pseudo directive is not supported in AArch64 code stream"
   pure st
 
 @[expose] public def buildGlobalSet (globals : List String)
@@ -146,6 +148,8 @@ public def rewriteRelocInstr (isGlobalOrExt : String → Bool) (curPc : Nat)
     .error "ElfLower: .byteArray directive is not supported in AArch64 code stream"
   | .word _ _ :: _ =>
     .error "ElfLower: .word directive is not supported in AArch64 code stream"
+  | .align _ _ :: _ | .nop _ :: _ | .nops _ :: _ =>
+    .error "ElfLower: pseudo directive is not supported in AArch64 code stream"
 
 /-- Collect AArch64 loop-header labels targeted for `.p2align 4` padding when `loopAlign` is
 enabled: zero-fallthrough, top-level tiny (`<= 8` insns), innermost nested scan (`<= 12` insns),
@@ -324,6 +328,7 @@ public theorem Arm64RelocDirsSound.of_dirsBytesSound {choices : RelaxChoices} {b
     .instrNoReloc ins rest [] pc hins (of_dirsBytesSound hrest)
   | .byteArray _ :: _, _, h => False.elim h
   | .word _ _ :: _, _, h => False.elim h
+  | .align _ _ :: _, _, h | .nop _ :: _, _, h | .nops _ :: _, _, h => False.elim h
 
 public theorem Arm64RelocDirsSound.to_dirsBytesSound {choices : RelaxChoices} {bytes : ByteArray}
     {labels : String → Option Nat} {poolAddr : UInt64 → Option Nat}
@@ -575,6 +580,7 @@ private theorem rewriteRelocDirs_map_acc (choices : RelaxChoices) (isGlobalOrExt
           simp [Except.map, List.append_assoc]
   | .byteArray _ :: _, _, _, _ => rfl
   | .word _ _ :: _, _, _, _ => rfl
+  | .align _ _ :: _, _, _, _ | .nop _ :: _, _, _, _ | .nops _ :: _, _, _, _ => rfl
 
 private theorem rewriteRelocDirs_sound (choices : RelaxChoices) (isGlobalOrExt : String → Bool)
     (bytes : ByteArray) (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat) :
@@ -645,6 +651,8 @@ private theorem rewriteRelocDirs_sound (choices : RelaxChoices) (isGlobalOrExt :
               hrest hdbsRest)
   | .byteArray _ :: _, _, _, _, _, h, _ => by simp [rewriteRelocDirs] at h
   | .word _ _ :: _, _, _, _, _, h, _ => by simp [rewriteRelocDirs] at h
+  | .align _ _ :: _, _, _, _, _, h, _ | .nop _ :: _, _, _, _, _, h, _
+  | .nops _ :: _, _, _, _, _, h, _ => by simp [rewriteRelocDirs] at h
 
 private theorem arm64RelocDirsSound_reloc_meta {choices : RelaxChoices} {bytes : ByteArray}
     {labels : String → Option Nat} {poolAddr : UInt64 → Option Nat}
@@ -782,6 +790,7 @@ private theorem rewriteRelocDirs_relocs_wf (choices : RelaxChoices)
           · have ⟨hm, hle⟩ := hacc r' hr''; exact ⟨hm, by omega⟩
     | byteArray _ => cases h
     | word _ _ => cases h
+    | align _ _ | nop _ | nops _ => cases h
 
 private theorem assembleArm64_codeEnd_le_poolStart (dirs : List Directive) (choices : RelaxChoices)
     (blob : Arm64CodeBlob) (h : assembleArm64 dirs choices = .ok blob) :

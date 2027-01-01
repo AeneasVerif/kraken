@@ -674,3 +674,116 @@ LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.Num
 LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert.bwen_check_work_bytes_wp
 LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert.bwen_finalize_gap_wp
 LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafCertify LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCertify.bwen_l0_vsolv_leaf_certify_wp
+
+# Track B: Mixed-flag parallel shard mask & unbounded-box L0C1 Archimedean Wp
+LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ParBridge LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ParBridge.l0c1CoreFlags_mixed_depth_psd_compat
+LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ArchimedeanLift LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ArchimedeanLift.l0c1_rashomon_unbounded_lift_to_archimedean
+LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ArchimedeanLift LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ArchimedeanLift.l0c1_global_opt_unbounded_lift_to_archimedean
+LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker LeanQbe.T.Examples.NumOpt.l0_card_checker_rashomon_unbounded_archimedean_of_post
+LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker LeanQbe.T.Examples.NumOpt.l0_card_checker_global_opt_unbounded_archimedean_of_post
+LeanQbe.T.Examples.NumOpt.Proc.L0CardCheckerAvx512 LeanQbe.T.Examples.NumOpt.l0_card_checker_avx512_rashomon_unbounded_archimedean_of_post
+LeanQbe.T.Examples.NumOpt.Proc.L0CardCheckerAvx512 LeanQbe.T.Examples.NumOpt.l0_card_checker_avx512_global_opt_unbounded_archimedean_of_post
+LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.bwenL0CardCheckerX64_wp_rashomon_unbounded_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.bwenL0CardCheckerX64_wp_global_opt_unbounded_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512 LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.bwenL0CardCheckerAvx512X64_wp_rashomon_unbounded_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512 LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.bwenL0CardCheckerAvx512X64_wp_global_opt_unbounded_archimedean
+
+# Track A: PWC1 piecewise-quadratic checker Archimedean lift & closed x86-64 Wp
+LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.ArchimedeanLift LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.ArchimedeanLift.pwq_rashomon_lift_to_archimedean
+LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.ArchimedeanLift LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.ArchimedeanLift.pwq_global_opt_lift_to_archimedean
+LeanQbe.T.Examples.NumOpt.Proc.PwqChecker LeanQbe.T.Examples.NumOpt.pwq_l0_checker_rashomon_sound
+LeanQbe.T.Examples.NumOpt.Proc.PwqChecker LeanQbe.T.Examples.NumOpt.pwq_l0_checker_global_opt_sound
+LeanQbe.T.Examples.NumOpt.Proc.PwqChecker LeanQbe.T.Examples.NumOpt.pwq_l0_checker_min_effect_rashomon_sound
+LeanQbe.T.Examples.NumOpt.Proc.PwqChecker LeanQbe.T.Examples.NumOpt.bwenPwqL0CheckerPost_to_arch
+LeanQbe.T.Examples.NumOpt.Proc.PwqChecker LeanQbe.T.Examples.NumOpt.pwq_l0_checker_rashomon_archimedean_of_post
+LeanQbe.T.Examples.NumOpt.Proc.PwqChecker LeanQbe.T.Examples.NumOpt.pwq_l0_checker_global_opt_archimedean_of_post
+LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerReal
+LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_spec
+LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_rashomon_sound
+LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_global_opt_sound
+LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_min_effect_rashomon_sound
+LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_spec_rashomon_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_wp_rashomon_arch_post
+LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_wp_rashomon_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_wp_global_opt_archimedean
+
+# Track C: Certified Top-M support identification & sharp 2*tol primal recovery
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecoveryCore LeanQbe.T.Examples.NumOpt.Spec.strong_convexity_finish_ray_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecoveryCore LeanQbe.T.Examples.NumOpt.Spec.topm_topr_support_containment_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecoveryCore LeanQbe.T.Examples.NumOpt.Spec.topm_unique_support_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecoveryCore LeanQbe.T.Examples.NumOpt.Spec.unified_l0_same_supp_energy_le_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecoveryCore LeanQbe.T.Examples.NumOpt.Spec.unified_l0_topm_unique_opt_recovery_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecoveryCore LeanQbe.T.Examples.NumOpt.Spec.unified_l0_topm_unique_opt_recovery_rsc_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecoveryCore LeanQbe.T.Examples.NumOpt.Spec.unified_l0_topm_unique_opt_recovery_psd_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecovery LeanQbe.T.Examples.NumOpt.Spec.pwqPointLossR_biconj_attained
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecovery LeanQbe.T.Examples.NumOpt.Spec.pwqPointLossR_convex
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecovery LeanQbe.T.Examples.NumOpt.Spec.pwqPointLossR_strongly_convex_modulus
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecovery LeanQbe.T.Examples.NumOpt.Spec.pwq_topm_rashomon_cert_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecovery LeanQbe.T.Examples.NumOpt.Spec.pwq_l0_same_supp_energy_le_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecovery LeanQbe.T.Examples.NumOpt.Spec.pwq_l0_topm_unique_opt_recovery_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecovery LeanQbe.T.Examples.NumOpt.Spec.pwq_l0_topm_unique_opt_recovery_ridge_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecovery LeanQbe.T.Examples.NumOpt.Spec.pwq_l0_topm_unique_opt_recovery_rsc_R
+
+# Track D: Piecewise-quadratic C1 calculus, leaf convergence, & dual-gap closure
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqPointwise LeanQbe.T.Examples.NumOpt.Spec.pwqPointLoss_smooth_le_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqPointwise LeanQbe.T.Examples.NumOpt.Spec.pwqPointLoss_cocoercive_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqPointwise LeanQbe.T.Examples.NumOpt.Spec.pwqPointLoss_unclipped_quad_growth_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqPointwise LeanQbe.T.Examples.NumOpt.Spec.pwqPointLoss_tobit_zero_curv_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqPointwise LeanQbe.T.Examples.NumOpt.Spec.pwqPointLoss_huber_tail_zero_curv_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqLeafCore LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_opt_vi
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqLeafCore LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_quadratic_growth
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqLeafCore LeanQbe.T.Examples.NumOpt.Spec.pwq_prox_three_point
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqLeafCore LeanQbe.T.Examples.NumOpt.Spec.pwq_prox_descent
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqConvergence LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_sc_linear_convergence
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqConvergence LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_sc_log_iters_hit
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqConvergence LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_safeguarded_sc_convergence
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqConvergence LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_dgn_sublinear_convergence
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqConvergence LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_dgn_iters_hit
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqConvergence LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_strong_duality
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqConvergence LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_gap_closes
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqConvergence LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_gap_closes_box
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqConvergence LeanQbe.T.Examples.NumOpt.Spec.pwq_leaf_dgn_dual_gap_closes
+
+# Track E: SOS1 must-pick tree termination, KKT OBBT tightening, & DepthPSD convergence
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0MpTreeBound LeanQbe.T.Examples.NumOpt.Spec.mpStackPotential_mustPickGroupBranch
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0MpTreeBound LeanQbe.T.Examples.NumOpt.Spec.mpStackPotential_mustPickHalfSplit
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0MpTreeBound LeanQbe.T.Examples.NumOpt.Spec.mpBnbStep_wf_and_potential_lt
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0MpTreeBound LeanQbe.T.Examples.NumOpt.Spec.mp_bnb_terminates_within_bound
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0MpTreeBound LeanQbe.T.Examples.NumOpt.Spec.mp_bnb_root_terminates_within_bound
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0OptConvergence LeanQbe.T.Examples.NumOpt.Spec.kkt_obbt_iter_monotone
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0OptConvergence LeanQbe.T.Examples.NumOpt.Spec.unified_kkt_obbt_iter_monotone
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0OptConvergence LeanQbe.T.Examples.NumOpt.Spec.kkt_obbt_strict_beats_pos_clamp_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0OptConvergence LeanQbe.T.Examples.NumOpt.Spec.kkt_obbt_strict_beats_col_witness_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0OptConvergence LeanQbe.T.Examples.NumOpt.Spec.depth_psd_strict_dual_improvement_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0OptConvergence LeanQbe.T.Examples.NumOpt.Spec.depth_psd_implies_subspace_rsc_R
+LeanQbe.T.Examples.NumOpt.Spec.L0.L0OptConvergence LeanQbe.T.Examples.NumOpt.Spec.depth_psd_zero_rho_leaf_geom_convergence
+
+# Closed x86-64 Support Recovery & Amd64.Claims presentation re-exports
+LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery.bwenL0CardCheckerX64_wp_unique_support_ridge
+LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery.bwenL0CardCheckerX64_wp_unique_support_rsc
+LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery.bwenL0CardCheckerX64_wp_unique_support_psd
+LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery.bwenL0CardCheckerAvx512X64_wp_unique_support_ridge
+LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery.bwenL0CardCheckerAvx512X64_wp_unique_support_rsc
+LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery.bwenL0CardCheckerAvx512X64_wp_unique_support_psd
+LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery.bwenPwqL0CheckerX64_wp_unique_support_ridge
+LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery.bwenPwqL0CheckerX64_wp_unique_support_rsc
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwqCheckerReal
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_rashomon_sound
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_global_opt_sound
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_min_effect_rashomon_sound
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_spec_rashomon_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_wp_rashomon_arch_post
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_wp_rashomon_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_wp_global_opt_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_wp_rashomon_unbounded_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_wp_global_opt_unbounded_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_avx512_wp_rashomon_unbounded_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_avx512_wp_global_opt_unbounded_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_wp_unique_support_ridge
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_wp_unique_support_rsc
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_wp_unique_support_psd
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_avx512_wp_unique_support_ridge
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_avx512_wp_unique_support_rsc
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_avx512_wp_unique_support_psd
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_wp_unique_support_ridge
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_wp_unique_support_rsc

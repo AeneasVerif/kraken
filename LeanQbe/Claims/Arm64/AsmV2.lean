@@ -58,6 +58,7 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.AsmV2
 
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
+open Kraken.AArch64
 open Kraken (Labels)
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native LeanQbe.T.LinkRec
 open LeanQbe.T.Arm64.Native LeanQbe.T.Arm64.Examples.NativeLratBytes
@@ -71,7 +72,7 @@ section KeyDefinitions
 `ISA_A64_xml` `<regdiagram>` rows (`ArmXmlKrakenDecodeRel`), at load address `baseAddr`, with the
 layout's image-relative label offsets `labelsNat` and literal-pool offsets `poolAddr`. -/
 public theorem ArmXmlKrakenDecodeRel_def (baseAddr : Int64) (labelsNat : String → Option Nat)
-    (poolAddr : UInt64 → Option Nat) (bs : List UInt8) (sz : Nat) (ins : _root_.Instr)
+    (poolAddr : UInt64 → Option Nat) (bs : List UInt8) (sz : Nat) (ins : Instr)
     (pc : Int64) (labels : Kraken.Label → Int64) :
     ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr bs sz ins pc labels ↔
       sz = 4 ∧
@@ -147,7 +148,7 @@ end KeyDefinitions
 /-- Validated non-ELF `CodeImage` construction from `Arm64/AsmV2` (`148` Arm XML rows). -/
 public theorem assembleArm64CodeImage_spec (choices : Arm64.AsmV2.RelaxChoices)
     (globals : List String)
-    (dirs : _root_.Program) (img : CodeImage)
+    (dirs : Program) (img : CodeImage)
     (h : assembleArm64CodeImage choices globals dirs = .ok img) :
     ∃ (ablob : Arm64CodeBlob),
       assembleArm64 dirs choices = .ok ablob ∧
@@ -160,7 +161,7 @@ public theorem assembleArm64CodeImage_spec (choices : Arm64.AsmV2.RelaxChoices)
 /-- Every `assembleArm64CodeImage` build satisfies `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`. -/
 public theorem arm64V2HostOfBuild_loaded (choices : Arm64.AsmV2.RelaxChoices)
     (globals : List String)
-    (dirs : _root_.Program) (img : CodeImage)
+    (dirs : Program) (img : CodeImage)
     (hbuild : assembleArm64CodeImage choices globals dirs = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     let h := arm64V2HostOfBuild choices globals dirs img hbuild baseAddr

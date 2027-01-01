@@ -33,6 +33,7 @@ section
 
 namespace LeanQbeTest.T.X64ZextSpillTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 meta def directLower? (f : Fn) : Option (List Directive) :=

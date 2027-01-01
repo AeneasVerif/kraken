@@ -30,6 +30,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Amd64ByteSemTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
@@ -96,7 +97,7 @@ theorem stepB_tiny_two_steps :
 
 /-! ## 2. Prefix-Free Variable-Length Decode Determinism Check -/
 
-theorem decodeRel_det_sample {sz₁ sz₂ : Nat} {ins₁ ins₂ : _root_.Instr}
+theorem decodeRel_det_sample {sz₁ sz₂ : Nat} {ins₁ ins₂ : Kraken.X64.Instr}
     {pc : Int64} {labels₁ labels₂ : Kraken.Label → Int64}
     (hno₁ : noBareRelLabelInstr ins₁ = true) (hno₂ : noBareRelLabelInstr ins₂ = true)
     (hrel₁ : XedKrakenDecodeRel tinyRetImg.text.data.toList sz₁ ins₁ pc labels₁)

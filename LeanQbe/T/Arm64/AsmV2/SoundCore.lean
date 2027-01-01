@@ -17,6 +17,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.AsmV2
 
+open Kraken.AArch64
+
 /-! ## 1. Pure-`Nat` Checkable Row Well-Formedness & Pairwise Disjointness -/
 
 /-- Kernel-fast bit test using pure `Nat` primitives (`div`/`mod`/`pow`). -/

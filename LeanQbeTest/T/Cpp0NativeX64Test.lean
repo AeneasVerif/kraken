@@ -84,7 +84,7 @@ theorem eval_x64_exists_run (img : CodeImage)
   eval_exists_run_of (cpp0X64Real img hbuild) List.mem_cons_self x
 
 /-- The x86-64 assembler accepts the certified code and exports `cpp0_native_eval` in bounds. -/
-def cpp0X64Code : _root_.Program := chunksCode cpp0X64Cert.chunks
+def cpp0X64Code : Kraken.X64.Program := chunksCode cpp0X64Cert.chunks
 
 def buildX64Ok : Bool :=
   match assembleX64CodeImage .allRel32 cpp0Exports cpp0X64Code with

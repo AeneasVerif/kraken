@@ -1,0 +1,153 @@
+{
+  "project": "BaoInk-X4P Rev C — Milestone M5: Baochip-1x Silicon-Level 2-Trace Information-Flow Noninterference & Vault Isolation",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/BaoX4ProNoninterferenceProof.lean",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/check_bao_noninterference.sh",
+  "verification_log": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/bao_noninterference.log",
+  "lean_binary": "/usr/local/google/home/andreser/.elan/toolchains/leanprover--lean4-nightly---nightly-2026-12-07/bin/lean",
+  "lean_path": "/usr/local/google/home/andreser/kraken/leanqbe/wt/bao1x-fivecore-3a/.lake/build/lib/lean",
+  "status": "PASSED",
+  "exit_code": 0,
+  "elapsed_seconds": 46,
+  "warnings": 0,
+  "sorry_count": 0,
+  "admit_count": 0,
+  "native_decide_count": 0,
+  "bv_decide_count": 0,
+  "custom_axiom_count": 0,
+  "unsafe_count": 0,
+  "std3_guard": "#assert_std3 (LeanQbe.T.Native.Std3Guard.checkDeclStd3) + #print axioms (12/12 PASS)",
+  "total_public_theorems": 12,
+  "dual_silicon_ffs": {
+    "cram_axi_vexriscv": 11548,
+    "cram_axi_functional_ffs": 10300,
+    "cram_axi_atpg_wrapper_ffs": 1248,
+    "cram_axi_jtag_debug_ffs": 412,
+    "cram_axi_connected_outputs": 2319,
+    "bio_bdma_4core": 11849,
+    "total": 23397
+  },
+  "coreuser_domains": {
+    "boot": { "id": "0#2", "codeword": "0x18#8" },
+    "trusted_vault": { "id": "1#2", "codeword": "0x24#8" },
+    "untrusted_net_usb": { "id": "2#2", "codeword": "0x42#8" },
+    "guest": { "id": "3#2", "codeword": "0x81#8" },
+    "vault_vs_untrusted_hamming_distance": 4
+  },
+  "vault_hardened_bdma_windows": {
+    "window0_public_sram": { "base": "0x6100_0000", "end_excl": "0x611C_0000", "pages": "0x1C0", "excludes": "Private Vault Main SRAM [0x611C_0000, 0x6120_0000)" },
+    "window1_ifram0": { "base": "0x5000_0000", "end_excl": "0x5001_F000", "pages": "0x01F", "excludes": "boot1 console IFRAM0 [0x5001_F000, 0x5002_0000)" },
+    "window2_ifram1": { "base": "0x5002_0000", "end_excl": "0x5004_0000", "pages": "0x020", "excludes": "none" },
+    "window3_user_rram": { "base": "0x6006_0000", "end_excl": "0x603D_A000", "pages": "0x37A", "excludes": "boot0/1 RRAM < 0x6006_0000 & Security RRAM >= 0x603D_A000" },
+    "safe_gutter": "0x5000_0000"
+  },
+  "theorems": [
+    {
+      "name": "BaoX4ProNoninterference.x4pro_silicon_coreuser_vault_vs_untrusted_isolation",
+      "category": "1_silicon_11548ff_isolation",
+      "line": 164,
+      "hardware_linkage": "SiliconDatasheetTheorems.{silicon_two_trace_coreuser_hamming_separation, silicon_coreuser_sticky_lock_on_silicon} + CoreUser (11,548-FF Baochip1xSiliconCorrectness)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Instantiates 2-trace I=Bool CoreUser Hamming separation and sticky fdreCosim lock on 11,548-FF Baochip1xSiliconCorrectness: separates Trusted Reader/Vault (1#2 -> 0x24#8) from Untrusted Net/USB Driver (2#2 -> 0x42#8) with exact Hamming distance 4 >= 2 on the physical 8-bit coreuserVex silicon pin and permanently freezes the 8-entry ASID->user CAM across all non-reset cycles once locked."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_silicon_atpg_and_jtag_debug_noninterference",
+      "category": "1_silicon_11548ff_isolation",
+      "line": 233,
+      "hardware_linkage": "SiliconDatasheetTheorems.{silicon_two_trace_atpg_noninterference, silicon_jtag_debug_idle_isolation} (1,248 ATPG aclk↓ FFs + 412 JTAG FFs + 2,319 POs)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Instantiates 2-trace ATPG noninterference (arbitrary differences across all 1,248 aclk↓ ATPG wrapper flops leave all 2,319 connected silicon outputs bit-for-bit identical and preserve all 10,300 functional flops & 18-SRAM runs) plus multi-cycle 412-FF idle JTAG/Debug decoupling on Baochip1xSiliconCorrectness."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_silicon_irq1_usb_irq12_i2c0_w1c_and_irq_spec",
+      "category": "1_silicon_11548ff_isolation",
+      "line": 318,
+      "hardware_linkage": "SiliconDatasheetTheorems.silicon_irqArray_w1c_and_irq_spec + IrqMap.irqArrayTable (IRQ_ARRAY1 USB UDC 0xE000_5000 & IRQ_ARRAY12 I2C0 0xE000_8000)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Instantiates silicon IRQ bank W1C and eventMgrIrqOut specs for X4 Pro's exact IRQ_ARRAY1 (bankId=5, Corigine USB 2.0 HS UDC bit 0 = 0x0001#16) and IRQ_ARRAY12 (bankId=8, uDMA I2C0 GT911/CW2017/BM8563 NACK bit 8 + BUSY_RISE/EOT bit 12 = 0x1100#16), proving exact bitwise W1C clearing with zero cross-channel clobbering."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_silicon_mailbox_zero_rdw_and_fifo_abort_inv",
+      "category": "1_silicon_11548ff_isolation",
+      "line": 442,
+      "hardware_linkage": "SiliconDatasheetTheorems.silicon_mailbox_fifo_abort_invariants_and_no_rdw (1024x32 cut Mailbox SRAMs 0 & 1)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Instantiates multi-cycle preservation of all 4 Mailbox invariants (txFifo/rxFifo SyncFifoHwInv + mailbox/mbClient AbortFsmHwInv) and unconditional Zero-RDW (wr_en=1 -> rd_en=1 -> wr_addr != rd_addr) on both 1024x32 cut Mailbox SRAMs projected from the 2,319-bit silicon output."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_qBioBdma_vault_filter_secret_exclusion",
+      "category": "2_qbiobdma_11849ff_noninterference",
+      "line": 618,
+      "hardware_linkage": "TopDatasheetLift.qBioBdmaSiliconWrap_bdma_protected_exclusion (11,849-FF qBioBdmaSiliconWrap, test_se=0)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves on 11,849-FF qBioBdmaSiliconWrap with X4 Pro's Vault-Hardened 4-window BDMA filter that zero external BDMA reads or writes on axim or bridge_cut ever reach Security RRAM (>=0x603D_A000), boot0/boot1 RRAM (<0x6006_0000), Private Vault Main SRAM ([0x611C_0000, 0x6120_0000)), or anti-tamper apertures."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_qBioBdma_two_trace_wifi_spi_secret_noninterference",
+      "category": "2_qbiobdma_11849ff_noninterference",
+      "line": 773,
+      "hardware_linkage": "TopDatasheetLift.qBioBdma_bdma_protected_exclusion + BioBdmaClosedLoop (11,849-FF qBioBdma x BioRams4 x BioExtMem)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Flagship 2-trace silicon noninterference hyperproperty on coupled 11,849-FF qBioBdma x BioRams4 x BioExtMem: arbitrary secret differences across Security RRAM, boot0/1 RRAM, and Private Vault Main SRAM yield bit-for-bit identical 11,849-FF states, 4x1024x32 IMEMs, and untrusted Core 0 ESP32-C5 Wi-Fi SPI outputs (BIO4..BIO7), with zero BDMA write corruption of any secret word."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_qBioBdma_two_trace_core3_dma_and_core0_wifi_imem_isolation",
+      "category": "2_qbiobdma_11849ff_noninterference",
+      "line": 877,
+      "hardware_linkage": "TopDatasheetLift.{stepBioBdmaClosedLoop_imem_enabled_noninterference, stepBioBdmaClosedLoop_enSync_preserved} + TopSiliconTransfer.bioSiliconClosedLoop_trace",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves 2-trace enabled-core IMEM noninterference for X4 Pro's 2-core active BIO deployment (Core 0 ESP32-C5 Wi-Fi SPI & Core 3 SD/IFRAM Mem2Mem DMA) — preventing Core 3 DMA IMEM tampering while preserving BIO4..BIO7 outputs — plus gate-level netlist transfer onto arbitrary 11,849-FF BioSiliconStepEquiv silicon models."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_bio_core0_wifi_46w_cross_core_pin_fifo_mem_isolation",
+      "category": "2_qbiobdma_11849ff_noninterference",
+      "line": 1074,
+      "hardware_linkage": "BioIsa.Asm (checkBioWords, checkBioRefinableWords) + BioIsa.Theorems (applyDeviceWrite_x21..x25_frame) on verbatim 46w Core 0 & 14w Core 3 C machine code",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Verifies verbatim 46-word BAO_BIO_CORE0_SPI_IMEM (and 14-word BAO_BIO_CORE3_DMA_IMEM) for errata freedom, zero LOAD/STORE BDMA opcodes, zero Core 3 FIFO 2/3 (x18/x19) or event (x28/x29) access, strict x26 gpioMask pinning to BIO4..BIO7 (0x0000_00F0), and BioMachine pin-frame invariance protecting PB0..3 Touch/Frontlight, PC9 SD_PWR, PC13 USB_SE0, PC0..4 EPD, and Core 3 IMEM."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_ereader_vault_two_trace_offline_and_usb_noninterference",
+      "category": "3_ereader_vault_policy_and_ct",
+      "line": 1459,
+      "hardware_linkage": "Coupled X4ProSystemState (VaultSecrets, PublicBookData, Esp32C5WireTrace, UsbMscTrace, Ttihp27aEpdTrace)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "End-to-end 2-trace hyperproperty: arbitrary VaultSecrets differences produce bit-for-bit identical ESP32-C5 SPI frames (BIO4..BIO7), USB MSC IFRAM1 TRBs & CSWs, and TTIHP27a UART0/EPD tile transfers, preserve VaultSecrets intact, and guarantee zero Wi-Fi emissions offline/in USB mode and zero USB+Wi-Fi emissions during offline reading."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_usb_msc_vault_partition_isolation_two_trace",
+      "category": "3_ereader_vault_policy_and_ct",
+      "line": 1601,
+      "hardware_linkage": "Corigine USB 2.0 HS UDC IFRAM1 [0x5002_0000, 0x5002_7000) + SCSI BOT LBA bounds",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves 2-trace USB MSC drive-mode isolation across arbitrary adversarial CBW streams: bit-for-bit identical TRB/CSW wire traces independent of VaultSecrets, every TRB confined to IFRAM1 [0x5002_5000, 0x5002_6000] disjoint from all Vault secrets and Main SRAM, and 0xFFFF_FFFF + 1 LBA wraparound attack blocked."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_drivers_constant_time_and_zero_wire_leakage",
+      "category": "3_ereader_vault_policy_and_ct",
+      "line": 1776,
+      "hardware_linkage": "Kraken.CTTheory (AdmitsLeakTransformRel.preserves_ct) + CW2017 / Frontlight / GT911 / USB MSC LBA bounds",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves secret-independent constant-time execution (fixed cycle budgets: CW2017=24, Frontlight=18, GT911=42, USB MSC bounds=12; zero secret branches or wire leakage) across all 4 peripheral driver paths, formally lowered through PLDI 2025 Kraken.CT.AdmitsLeakTransformRel.preserves_ct."
+    },
+    {
+      "name": "BaoX4ProNoninterference.x4pro_m5_noninterference_master_certificate",
+      "category": "4_m5_master_certificate",
+      "line": 1865,
+      "hardware_linkage": "Dual-Silicon 23,397-FF Master Composition (11,548-FF cram_axi + 11,849-FF qBioBdma + X4ProVaultNoninterference + Kraken.CTTheory)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Master M5 security noninterference certificate unifying 23,397-FF dual-silicon flop count, CoreUser Vault-vs-Untrusted Hamming distance 4, IRQ_ARRAY1/12 bindings, 46w Core 0 & 14w Core 3 BIO isolation, 11,849-FF qBioBdma 2-trace BIO4..BIO7 Wi-Fi SPI secret noninterference, end-to-end E-Reader Vault-to-WiFi/USB/EPD 2-trace noninterference, and Kraken.CT constant-time driver guarantees."
+    }
+  ]
+}

@@ -1,0 +1,189 @@
+{
+  "schema": "bao1x-p384-verify-v1",
+  "upstream_source": "bao-httpd/crates/bao1x-acme-net/src/p384_verify.rs",
+  "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "target": "riscv32imac-unknown-none-elf",
+  "flags": [
+    "--edition=2024",
+    "--crate-type=bin",
+    "--crate-name=bao1x_p384_verify",
+    "--target=riscv32imac-unknown-none-elf",
+    "-C",
+    "target-feature=+zkne",
+    "-C",
+    "opt-level=z",
+    "-C",
+    "panic=abort",
+    "-C",
+    "lto=fat",
+    "-C",
+    "codegen-units=1",
+    "-C",
+    "debuginfo=0"
+  ],
+  "sources": {
+    "p384_verify.rs": "0e4ba2c0ca4e255cf9e8b4635aca576015ec987939f5dea5875f3ceeb18a5d56",
+    "p384_standalone.rs": "e870155131602f05298ea7887a65ba732c343aab9ef0f5476ea938b9caae53e5",
+    "p384.ld": "0e77f82dee5cbf4adfcfbb1ee33901fd375222720179ef1b4394dcb77901e214"
+  },
+  "image": {
+    "base_addr": "0x60090000",
+    "text_size": 4264,
+    "rodata_base": "0x600910a8",
+    "rodata_size": 748,
+    "total_size": 5012,
+    "sha256": "4573dd985438ea8578001747a0e6335cde51994176d6080ae9440d1619b53515",
+    "peak_stack_verify_bytes": 2928,
+    "peak_stack_start_bytes": 2944
+  },
+  "rodata_constants": {
+    "N": "0x600910a8",
+    "ZERO": "0x60091124",
+    "P": "0x60091154",
+    "R2_MOD_P": "0x60091184",
+    "P_PLUS_1_DIV_4": "0x600911b4",
+    "R_MOD_P": "0x600911e4",
+    "ONE": "0x60091214",
+    "R2_MOD_N": "0x60091244",
+    "GX_MONT": "0x60091274",
+    "GY_MONT": "0x600912a4",
+    "P_MINUS_2": "0x600912d4",
+    "N_MINUS_2": "0x60091304",
+    "R_MOD_N": "0x60091334",
+    "B_MONT": "0x60091364"
+  },
+  "symbols": {
+    "_start": {
+      "addr": "0x60090000",
+      "size": 18
+    },
+    "rust_begin_unwind": {
+      "addr": "0x60090012",
+      "size": 2
+    },
+    "reduce_mod_n": {
+      "addr": "0x60090014",
+      "size": 102
+    },
+    "jac_to_affine": {
+      "addr": "0x6009007a",
+      "size": 138
+    },
+    "parse_der_int": {
+      "addr": "0x60090104",
+      "size": 276
+    },
+    "parse_der_sig": {
+      "addr": "0x60090218",
+      "size": 204
+    },
+    "fe_from_be_bytes": {
+      "addr": "0x600902e4",
+      "size": 82
+    },
+    "parse_sec1_pubkey": {
+      "addr": "0x60090336",
+      "size": 518
+    },
+    "verify_p384_prehash_der": {
+      "addr": "0x6009053c",
+      "size": 660
+    },
+    "ge": {
+      "addr": "0x600907d0",
+      "size": 36
+    },
+    "fe_add": {
+      "addr": "0x600907f4",
+      "size": 90
+    },
+    "fe_dbl": {
+      "addr": "0x6009084e",
+      "size": 10
+    },
+    "fe_inv": {
+      "addr": "0x60090858",
+      "size": 34
+    },
+    "fe_mul": {
+      "addr": "0x6009087a",
+      "size": 18
+    },
+    "fe_sqr": {
+      "addr": "0x6009088c",
+      "size": 10
+    },
+    "fe_sub": {
+      "addr": "0x60090896",
+      "size": 70
+    },
+    "pt_add": {
+      "addr": "0x600908dc",
+      "size": 490
+    },
+    "sc_inv": {
+      "addr": "0x60090ac6",
+      "size": 40
+    },
+    "sc_mul": {
+      "addr": "0x60090aee",
+      "size": 24
+    },
+    "add_raw": {
+      "addr": "0x60090b06",
+      "size": 120
+    },
+    "is_zero": {
+      "addr": "0x60090b7e",
+      "size": 24
+    },
+    "sub_raw": {
+      "addr": "0x60090b96",
+      "size": 124
+    },
+    "mont_mul": {
+      "addr": "0x60090c12",
+      "size": 298
+    },
+    "mont_pow": {
+      "addr": "0x60090d3c",
+      "size": 198
+    },
+    "curve_rhs": {
+      "addr": "0x60090e02",
+      "size": 106
+    },
+    "pt_double": {
+      "addr": "0x60090e6c",
+      "size": 424
+    },
+    "fe_ne": {
+      "addr": "0x60091014",
+      "size": 26
+    },
+    "slice_range_from_index": {
+      "addr": "0x6009102e",
+      "size": 22
+    },
+    "memcmp": {
+      "addr": "0x60091044",
+      "size": 30
+    },
+    "memcpy": {
+      "addr": "0x60091062",
+      "size": 22
+    },
+    "memset": {
+      "addr": "0x60091078",
+      "size": 16
+    },
+    "panic_fmt": {
+      "addr": "0x60091088",
+      "size": 16
+    },
+    "slice_index_fail": {
+      "addr": "0x60091098",
+      "size": 16
+    }
+  }
+}

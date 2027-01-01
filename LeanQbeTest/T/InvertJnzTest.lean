@@ -30,6 +30,7 @@ section
 
 namespace LeanQbeTest.T.InvertJnzTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.RegaTestKit
 open LeanQbeTest.T.X64DirPreds

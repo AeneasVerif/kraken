@@ -26,6 +26,7 @@ public section
 namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
+open Kraken.X64
 
 private theorem lt32_of_lt31_6 {x : Nat} (h : x < 2 ^ 31) : x < 2 ^ 32 :=
   Nat.lt_trans h (by decide)

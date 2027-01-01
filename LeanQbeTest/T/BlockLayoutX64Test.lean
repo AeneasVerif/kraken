@@ -37,6 +37,7 @@ section
 
 namespace LeanQbeTest.T.BlockLayoutX64Test
 
+open Kraken.X64
 open LeanQbe.T
 open LeanQbe.T.Amd64
 
@@ -57,7 +58,7 @@ private def x64Ret : Directive :=
   .instr (.regular .W64 .W64 .ret)
 
 private def x64Nop : Directive :=
-  .instr (.regular .W64 .W64 (.nop 1))
+  .instr (.regular .W64 .W64 .nop)
 
 /-- Redundant `jmp .Lf.1` directly preceding `.Lf.1:` is elided (`n ≥ 3` blocks). -/
 private def x64RedundantJmp : List Directive :=

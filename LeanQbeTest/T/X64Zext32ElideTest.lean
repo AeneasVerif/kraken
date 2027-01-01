@@ -31,6 +31,7 @@ section
 
 namespace LeanQbeTest.T.X64Zext32ElideTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## 1. Verified Elision of Redundant 32->64 Zero-Extension -/

@@ -51,7 +51,7 @@ def fieldX64Hints : List x64Target.toIsa.Hints :=
   fieldModule.fns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
 
 /-- Computable SysV x86-64 directive stream for `fieldModule`. -/
-def fieldX64Code : _root_.Program :=
+def fieldX64Code : Kraken.X64.Program :=
   extractCode (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
     [] [] 0 fieldModule.fns fieldX64Hints)
 

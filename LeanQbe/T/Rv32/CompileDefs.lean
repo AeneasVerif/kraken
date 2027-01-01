@@ -588,7 +588,7 @@ def isRv32imOp : Operation → Bool
 def isRv32imDirective : Directive → Bool
   | .instr ins => isRv32imOp ins.op
   | .label _ => true
-  | .byteArray _ | .word _ _ => false
+  | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
 
 /-- True iff `op` is NOT a sub-word or 64-bit store (`SB`, `SH`, `SD` excluded; `SW` allowed). -/
 def isWordOnlyStoreOp : Operation → Bool
@@ -599,7 +599,7 @@ def isWordOnlyStoreOp : Operation → Bool
 def isWordOnlyStoreDirective : Directive → Bool
   | .instr ins => isWordOnlyStoreOp ins.op
   | .label _ => true
-  | .byteArray _ | .word _ _ => false
+  | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
 
 /-- Constant expression is a literal integer offset `.int64 _`. -/
 def isSimpleConst : ConstExpr → Bool

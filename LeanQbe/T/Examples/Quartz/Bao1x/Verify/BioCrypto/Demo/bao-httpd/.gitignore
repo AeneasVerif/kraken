@@ -1,0 +1,8 @@
+target/
+**/target/
+*.uf2
+*.bin
+*.elf
+**/__pycache__/
+*.pyc
+bins/bao1x-httpd/ssh_authorized_keys.pub

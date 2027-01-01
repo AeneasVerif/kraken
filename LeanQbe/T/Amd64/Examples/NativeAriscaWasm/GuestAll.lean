@@ -56,7 +56,7 @@ open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Kit
   CertG24.certs ++
   CertG25.certs
 
-@[expose] noncomputable def guestX64Code : _root_.Program :=
+@[expose] noncomputable def guestX64Code : Kraken.X64.Program :=
   (allCerts.map GuestFnCert.code).flatten
 
 private def allExtIdxs : List (List Nat) := [

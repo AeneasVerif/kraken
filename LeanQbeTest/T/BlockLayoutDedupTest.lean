@@ -31,6 +31,7 @@ section
 
 namespace LeanQbeTest.T.BlockLayoutDedupTest
 
+open Kraken.X64
 open LeanQbe.T
 open LeanQbe.T.BlockLayout
 open LeanQbe.T.Amd64

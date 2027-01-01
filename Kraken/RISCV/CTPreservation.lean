@@ -29,7 +29,7 @@ theorem effects_all_mono {Data : Type} {addrW : Nat}
     ∀ (eff : Kraken.Effects Data addrW), eff.All P → eff.All Q
   | .done _, h => hPQ _ h
   | .unimplemented _, h | .gp_unaligned .., h | .divide_error, h | .unaligned_sp _, h
-  | .nonmem_load .., h | .nonmem_store .., h => h.elim
+  | .nonmem_load .., h | .nonmem_store .., h | .nonmem_rmw .., h => h.elim
   | @Kraken.Effects.undefined _ _ _ _ cont, h => fun v => effects_all_mono hPQ (cont v) (h v)
   | .require_read_access _ ok, h | .require_write_access _ ok, h
   | .require_exec_access _ ok, h => effects_all_mono hPQ (ok ()) h
@@ -41,7 +41,8 @@ branch (avoids `Effects.run`'s `Std.Format.be` partial dependency for strict `au
     Kraken.Effects Data addrW → Option (Kraken.MachineState Data)
   | .done s => some s
   | .unimplemented _ | .gp_unaligned _ _ | .divide_error | .unaligned_sp _
-  | .nonmem_load _ _ _ _ | .nonmem_store _ _ _ _ | @Kraken.Effects.undefined _ _ _ _ _ => none
+  | .nonmem_load _ _ _ _ | .nonmem_store _ _ _ _ | .nonmem_rmw _ _ _ _ _
+  | @Kraken.Effects.undefined _ _ _ _ _ => none
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     effectsEval? (ok ())
 
@@ -57,7 +58,7 @@ theorem effects_all_iff_eval_of_deterministic {Data : Type} {addrW : Nat}
     · intro hp; exact ⟨a, rfl, hp⟩
     · rintro ⟨st', heq, hp⟩; injection heq with ha; exact ha ▸ hp
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ =>
     exact ⟨fun hf => hf.elim, fun ⟨_, heq, _⟩ => nomatch heq⟩
   | undefined _ _ => cases hdet
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
@@ -74,7 +75,7 @@ theorem effectsEval?_iff_run_of_deterministic {Data : Type} {addrW : Nat}
     · intro heq; injection heq with ha; exact congrArg Except.ok ha
     · intro hr; injection hr with ha; exact congrArg some ha
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ =>
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ =>
     exact ⟨(fun heq => nomatch heq), (fun hr => nomatch hr)⟩
   | undefined _ _ => cases hdet
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
@@ -213,6 +214,16 @@ theorem _root_.Kraken.RISCV.Directives.interp_deterministic [Labels] (cfg : Conf
     | byteArray bs =>
       dsimp only [Directives.interp, Directive.interp]; split <;> first | exact ih s _ | rfl
     | word n _ => cases n with | zero => exact ih s _ | succ _ => rfl
+    | align _ pad =>
+      dsimp only [Directives.interp, Directive.interp]
+      split
+      · exact ih s _
+      · split
+        · exact ih s _
+        · cases pad <;> rfl
+    | nop _ => exact ih s _
+    | nops bytes =>
+      dsimp only [Directives.interp, Directive.interp]; split <;> exact ih s _
 
 theorem _root_.Kraken.RISCV.Executable.step_deterministic (cfg : Config) (e : Executable)
     (s : MachineState cfg.bits) :
@@ -397,6 +408,9 @@ structure MachineStateCT (w : Nat) where
     | .byteArray bs => if bs.isEmpty then Directives.stepCTDelta cfg prof ds s nextPc else []
     | .word 0 _ => Directives.stepCTDelta cfg prof ds s nextPc
     | .word _ _ => []
+    | .align alignment _ =>
+      if alignment == 0 || pc == nextPc then Directives.stepCTDelta cfg prof ds s nextPc else []
+    | .nop _ | .nops _ => Directives.stepCTDelta cfg prof ds s nextPc
     | .instr i =>
       let Δ₁ := i.leakEvents cfg prof p s
       match ds with
@@ -532,6 +546,11 @@ theorem Directives.stepCTDelta_project [Labels] (cfg : Config)
       · exact ih s (pc + Int64.ofNat sz)
       · rfl
     | word n _ => cases n with | zero => exact ih s (pc + Int64.ofNat sz) | succ _ => rfl
+    | align _ _ =>
+      dsimp only [Directives.stepCTDelta]; split
+      · exact ih s (pc + Int64.ofNat sz)
+      · rfl
+    | nop _ | nops _ => exact ih s (pc + Int64.ofNat sz)
     | instr i =>
       dsimp only [Directives.stepCTDelta]
       cases ds with
@@ -724,6 +743,18 @@ private theorem directives_stepCTDelta_mono_config [Labels] {cfg₁ cfg₂ : Con
       cases n with
       | zero => exact ih (pc + Int64.ofNat sz) s hsafe
       | succ _ => exact hsafe.elim
+    | align _ _ =>
+      dsimp only [Directives.interp, Directive.interp] at hsafe
+      dsimp only [Directives.stepCTDelta]
+      split at hsafe <;> rename_i ha
+      · simp only [ha, Bool.true_or, ↓reduceIte]; exact ih (pc + Int64.ofNat sz) s hsafe
+      · split at hsafe <;> rename_i heq
+        · simp only [heq, Bool.or_true, ↓reduceIte]; exact ih (pc + Int64.ofNat sz) s hsafe
+        · cases ‹Option Nat› <;> exact hsafe.elim
+    | nop _ => exact ih (pc + Int64.ofNat sz) s hsafe
+    | nops _ =>
+      dsimp only [Directives.interp, Directive.interp] at hsafe
+      split at hsafe <;> exact ih (pc + Int64.ofNat sz) s hsafe
     | instr i =>
       dsimp only [Directives.stepCTDelta]
       have hmret : i.op = .MRET → cfg₁.priv = .M := fun hmr => by
@@ -824,6 +855,11 @@ theorem Directives.stepCTDelta_mono_labels {L₁ L₂ : Labels} (hL : L₁ ⊆ L
       · exact ih hb_tl s (pc + Int64.ofNat sz)
       · rfl
     | word n _ => cases n with | zero => exact ih hb_tl s (pc + Int64.ofNat sz) | succ _ => rfl
+    | align _ _ =>
+      dsimp only [Directives.stepCTDelta]; split
+      · exact ih hb_tl s (pc + Int64.ofNat sz)
+      · rfl
+    | nop _ | nops _ => exact ih hb_tl s (pc + Int64.ofNat sz)
     | instr i =>
       dsimp only [Directives.stepCTDelta]
       have hleak :
@@ -864,7 +900,7 @@ theorem Directives.stepCTDelta_directivesAtAddress_of_zeroSizePrefix [Labels] (c
     rw [hd'] at hz0
     have hadd0 : pc + Int64.ofNat 0 = pc := by simp
     cases d' with
-    | instr _ => exact absurd hz0 (Nat.ne_of_gt (l.instrSize_pos m))
+    | instr _ | nop _ => exact absurd hz0 (Nat.ne_of_gt (l.instrSize_pos m))
     | label _ =>
       dsimp only [List.cons_append, Directives.stepCTDelta]
       rw [hadd0]; exact ih s (fun c' hc' => hmem c' (List.mem_cons_of_mem _ hc'))
@@ -875,6 +911,13 @@ theorem Directives.stepCTDelta_directivesAtAddress_of_zeroSizePrefix [Labels] (c
       exact ih s (fun c' hc' => hmem c' (List.mem_cons_of_mem _ hc'))
     | word bytes _ =>
       have h0 : bytes = 0 := hz0; subst h0
+      dsimp only [List.cons_append, Directives.stepCTDelta]
+      rw [hadd0]; exact ih s (fun c' hc' => hmem c' (List.mem_cons_of_mem _ hc'))
+    | align _ _ =>
+      dsimp only [List.cons_append, Directives.stepCTDelta]
+      simp only [hadd0, beq_self_eq_true, Bool.or_true, ↓reduceIte]
+      exact ih s (fun c' hc' => hmem c' (List.mem_cons_of_mem _ hc'))
+    | nops _ =>
       dsimp only [List.cons_append, Directives.stepCTDelta]
       rw [hadd0]; exact ih s (fun c' hc' => hmem c' (List.mem_cons_of_mem _ hc'))
 
@@ -1005,6 +1048,79 @@ theorem stepCT_at (cfg : Config) (prof : CtProfile) {p : Program} [l : WellForme
         simpa using p.toExecutable.addrOf_succ hc
       rw [hsucc, List.append_nil] at h; exact h
     | succ m => exact h.elim
+  | align a pad =>
+    have hc : p.toExecutable.program[k]? =
+        some { directive := .align a pad, size := l.size k } := by
+      simp [Kraken.Layout.apply_getElem?, hd]
+    have hsucc := p.toExecutable.addrOf_succ hc
+    match hsize : l.size k with
+    | 0 =>
+      have haddr : p.toExecutable.addrOf (k + 1) = p.toExecutable.addrOf k := by
+        simpa [hsize] using hsucc
+      dsimp only [Directive.interp, Directive.leakEvents] at h
+      simp only [haddr, beq_self_eq_true, ↓reduceIte, ite_self, Kraken.Effects.All,
+        List.append_nil] at h
+      exact h
+    | _ + 1 =>
+      letI : Labels := p.toExecutable.labels
+      refine Eventually.step (⟨⟨s, p.toExecutable.addrOf k⟩, tr⟩ : MachineStateCT cfg.bits)
+        (fun st' => Eventually (stepCT cfg prof p.toExecutable) post st') ?_ (fun _ hm => hm)
+      unfold stepCT step1 Executable.step stepCTDelta
+      dsimp only
+      have hz := Kraken.Program.directivesAtAddress_addrOf p hd (by omega)
+      rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix cfg hz,
+        Directives.stepCTDelta_directivesAtAddress_of_zeroSizePrefix cfg prof hz]
+      dsimp only [Directives.interp, Directives.stepCTDelta]
+      rw [← hsucc]
+      dsimp only [Directive.interp, Directive.leakEvents] at h ⊢
+      split at h <;> rename_i ha
+      · simp only [ha, Bool.true_or, ↓reduceIte, List.append_nil] at h ⊢; exact h
+      · split at h <;> rename_i heq
+        · simp only [ha, heq, Bool.false_eq_true, Bool.or_true, ↓reduceIte, List.append_nil] at h ⊢
+          exact h
+        · cases pad <;> exact h.elim
+  | nop n =>
+    have hpos : 0 < l.size k := by unfold Kraken.Layout.size; rw [hd]; exact l.instrSize_pos k
+    have hc : p.toExecutable.program[k]? = some { directive := .nop n, size := l.size k } := by
+      simp [Kraken.Layout.apply_getElem?, hd]
+    have hsucc := p.toExecutable.addrOf_succ hc
+    letI : Labels := p.toExecutable.labels
+    refine Eventually.step (⟨⟨s, p.toExecutable.addrOf k⟩, tr⟩ : MachineStateCT cfg.bits)
+      (fun st' => Eventually (stepCT cfg prof p.toExecutable) post st') ?_ (fun _ hm => hm)
+    unfold stepCT step1 Executable.step stepCTDelta
+    dsimp only
+    have hz := Kraken.Program.directivesAtAddress_addrOf p hd hpos
+    rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix cfg hz,
+      Directives.stepCTDelta_directivesAtAddress_of_zeroSizePrefix cfg prof hz]
+    dsimp only [Directives.interp, Directive.interp, Directives.stepCTDelta]
+    rw [← hsucc, List.append_nil]
+    dsimp only [Directive.interp, Directive.leakEvents] at h
+    rw [List.append_nil] at h
+    exact h
+  | nops bytes =>
+    have hc : p.toExecutable.program[k]? = some { directive := .nops bytes, size := l.size k } := by
+      simp [Kraken.Layout.apply_getElem?, hd]
+    have hsucc := p.toExecutable.addrOf_succ hc
+    have hsz : l.size k = bytes := by unfold Kraken.Layout.size; rw [hd]
+    cases bytes with
+    | zero =>
+      have haddr : p.toExecutable.addrOf (k + 1) = p.toExecutable.addrOf k := by
+        simpa [hsz] using hsucc
+      simpa [Directive.interp, Directive.leakEvents, haddr, Kraken.Effects.All] using h
+    | succ m =>
+      letI : Labels := p.toExecutable.labels
+      refine Eventually.step (⟨⟨s, p.toExecutable.addrOf k⟩, tr⟩ : MachineStateCT cfg.bits)
+        (fun st' => Eventually (stepCT cfg prof p.toExecutable) post st') ?_ (fun _ hm => hm)
+      unfold stepCT step1 Executable.step stepCTDelta
+      dsimp only
+      have hz := Kraken.Program.directivesAtAddress_addrOf p hd (by omega)
+      rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix cfg hz,
+        Directives.stepCTDelta_directivesAtAddress_of_zeroSizePrefix cfg prof hz]
+      dsimp only [Directives.interp, Directive.interp, Directives.stepCTDelta]
+      rw [← hsucc, List.append_nil]
+      dsimp only [Directive.interp, Directive.leakEvents] at h
+      rw [List.append_nil] at h
+      exact h
 
 /-- Any non-empty `[WellFormedLayout p]` program whose final directive has positive size (e.g.
 an `.instr`) has NO directives at `p.toExecutable.addrOf p.length`, making `addrOf p.length`

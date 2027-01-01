@@ -18,6 +18,7 @@ namespace LeanQbe.T.Amd64.Native
 
 open Std Std.ExtHashMap
 open Kraken (Labels)
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -92,7 +93,10 @@ public theorem regMm_beq_false {m1 m2 : RegMm} (h : m1 ≠ m2) : (m1 == m2) = fa
 @[expose] public def ctCheckOp (scrSizes : List Nat) (frameBound : Nat) (env : CtEnv)
     {w : Width} (op : Operation w) : Option InstrStepResult :=
   match op with
-  | .cld | .std | .movs _ | .stos _ | .div _ | .idiv _ => none
+  | .cld | .std | .cbw | .cwd | .movs _ | .stos _ | .div _ | .idiv _
+  | .movbe .. | .bsf .. | .bsr .. | .bt .. | .bts .. | .btr .. | .btc .. | .xchg ..
+  | .andn .. | .bextr .. | .blsi .. | .blsmsk .. | .blsr .. | .bzhi ..
+  | .pdep .. | .pext .. | .jrcxz .. | .loop .. => none
   | .mov dst src => do
     let t ← checkReadOpd env w src; some (.fall (← checkWriteDst scrSizes frameBound env w dst t))
   | .movsx (w' := w') dst src | .movzx (w' := w') dst src => do
@@ -179,7 +183,6 @@ public theorem regMm_beq_false {m1 m2 : RegMm} (h : m1 ≠ m2) : (m1 == m2) = fa
   | .bswap dst =>
     let j := match w with | .W32 | .W64 => (env.readReg dst).toPubOrSec | _ => .sec
     some (.fall (env.writeReg dst j))
-  | .bsr .. | .btc .. | .xchg .. => none
   | .lzcnt dst src | .tzcnt dst src => do
     let a ← checkReadRm env w src
     some (.fall { env.writeReg dst a.toPubOrSec with flags := .sec })
@@ -215,7 +218,7 @@ public theorem regMm_beq_false {m1 m2 : RegMm} (h : m1 ≠ m2) : (m1 == m2) = fa
     | _ => none
   | .ret =>
     if env.gpr .rsp == .spRel 0 && env.lookupSlot 0 == .retAddr then some (.ret env) else none
-  | .nop _ | .nopalign _ _ => some (.fall env)
+  | .nop => some (.fall env)
   | .prefetch _ a => do let _ ← checkAddr env a; some (.fall env)
 
 /-! ## 2. Per-Pattern Soundness Helpers (Zero `opGroup`) -/

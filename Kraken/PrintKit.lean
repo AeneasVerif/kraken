@@ -30,6 +30,11 @@ def directiveWith {Instr Const : Type}
   | .label l => s!"{l}:"
   | .byteArray bs => byteArrayDirective bs
   | .word n e => s!"{printWordDir n} {printConst e}"
+  | .align a none => s!".align {a}"
+  | .align a (some p) => s!".align {a}, {p}"
+  | .nop none => ".nop"
+  | .nop (some n) => s!".nop {n}"
+  | .nops n => s!".nops {n}"
 
 def printProgram {Instr Const : Type}
     (printDir : Directive Instr Const → String) (p : Program Instr Const) : String :=

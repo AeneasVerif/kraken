@@ -103,7 +103,7 @@ theorem byteSemRo8M_tiny_returns_mono {ins : NativeInputs} {obs : NativeObs}
   byteSemRoRel8M_returns_implies_32K hret
 
 theorem byteSemRo8M_roBuild_lift_check
-    {exports : List Sym} {code : _root_.Program} {ds : List RodataDef}
+    {exports : List Sym} {code : Kraken.X64.Program} {ds : List RodataDef}
     {img : RoCodeImage} {entry : String} {abi : NativeAbi} {Q : NativePost}
     {bound nX : Nat}
     (hbuild : assembleX64RoCodeImage {} exports code ds = .ok img)

@@ -375,7 +375,8 @@ private noncomputable def ariscaDedupCert :
   supportsAll := fun f hf => ariscaX64Cert.supportsAll f (List.mem_filter.mp hf).1
   maxBound_le := chunksMaxBound_dropAt_le ariscaX64Cert.chunks 3 ariscaX64Cert.maxBound_le
 
-private theorem x64ProgSmall_of_lt_mb (p : _root_.Program) (h : (p.map x64DirSize).sum < 2 ^ 64) :
+private theorem x64ProgSmall_of_lt_mb (p : Kraken.X64.Program)
+    (h : (p.map x64DirSize).sum < 2 ^ 64) :
     x64Layout.progSmall (p ++ ([] : List Sym).map x64Target.frame.label) = true := by
   rw [List.map_nil, List.append_nil]; exact decide_eq_true h
 
@@ -670,14 +671,14 @@ private def lkSfNbX64Hints : List lkSfAdX64Isa.Hints :=
     let hs := lkSfNativeBin_fns.map fun f => Spill.hints lkSfAdX64Isa f []
     return Lean.toExpr hs
 
-private def lkSfNbX64Raw : List _root_.Directive × List (Sym × Nat) :=
+private def lkSfNbX64Raw : List Kraken.X64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleGenDirectAux lkSfNbX64Ctx lkSfAdX64Isa lkSfAdX64Isa.frame.raBytes
         lkSfNbX64Ext0 [] 0 lkSfNativeBin_fns lkSfNbX64Hints with
     | .ok p => return Lean.toExpr p
     | .error e => throwError "lkSfNbX64Raw compile failed: {e}"
 
-private def lkSfNbX64Code : List _root_.Directive := lkSfNbX64Raw.1
+private def lkSfNbX64Code : List Kraken.X64.Directive := lkSfNbX64Raw.1
 private def lkSfNbX64Bounds : List (Sym × Nat) := lkSfNbX64Raw.2
 
 private theorem lkSfNbX64_direct_eq :
@@ -819,15 +820,15 @@ public theorem lkSfNbX64_hExtDisj :
 
 /-! ## 4. Full `1,514`-Fn `abiClean` & `noBareRelLabelProg` Over All 6 Linked Binaries -/
 
-private theorem clean4_mb {p : _root_.Program → Bool}
-    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 d2 d3 : _root_.Program}
-    {rest : List _root_.Program} (h0 : p d0 = true) (h1 : p d1 = true)
+private theorem clean4_mb {p : Kraken.X64.Program → Bool}
+    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 d2 d3 : Kraken.X64.Program}
+    {rest : List Kraken.X64.Program} (h0 : p d0 = true) (h1 : p d1 = true)
     (h2 : p d2 = true) (h3 : p d3 = true) (hr : p rest.flatten = true) :
     p (d0 :: d1 :: d2 :: d3 :: rest).flatten = true := by
   simp only [List.flatten_cons, happ, h0, h1, h2, h3, hr]; rfl
 
-private theorem clean2_mb {p : _root_.Program → Bool}
-    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 : _root_.Program}
+private theorem clean2_mb {p : Kraken.X64.Program → Bool}
+    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 : Kraken.X64.Program}
     (hnil : p [] = true) (h0 : p d0 = true) (h1 : p d1 = true) :
     p [d0, d1].flatten = true := by
   simp only [List.flatten_cons, List.flatten_nil, happ, h0, h1, hnil]; rfl
@@ -897,12 +898,13 @@ private theorem cecFdWrap_abiClean_mb : abiClean NativeCecFd.cecFdWrapCert.code 
 private theorem cecFdWrap_noBareRel_mb :
     noBareRelLabelProg NativeCecFd.cecFdWrapCert.code = true := by t_kernel_rfl
 
-private noncomputable def arD0 : _root_.Program := chunksCode (ariscaDedupChunks.take 8)
-private noncomputable def arD1 : _root_.Program := chunksCode ((ariscaDedupChunks.drop 8).take 8)
-private noncomputable def arD2 : _root_.Program := chunksCode ((ariscaDedupChunks.drop 16).take 8)
-private noncomputable def arD3 : _root_.Program := chunksCode ((ariscaDedupChunks.drop 24).take 8)
-private noncomputable def arD4 : _root_.Program := chunksCode ((ariscaDedupChunks.drop 32).take 8)
-private noncomputable def arD5 : _root_.Program := chunksCode (ariscaDedupChunks.drop 40)
+private abbrev X64P := Kraken.X64.Program
+private noncomputable def arD0 : X64P := chunksCode (ariscaDedupChunks.take 8)
+private noncomputable def arD1 : X64P := chunksCode ((ariscaDedupChunks.drop 8).take 8)
+private noncomputable def arD2 : X64P := chunksCode ((ariscaDedupChunks.drop 16).take 8)
+private noncomputable def arD3 : X64P := chunksCode ((ariscaDedupChunks.drop 24).take 8)
+private noncomputable def arD4 : X64P := chunksCode ((ariscaDedupChunks.drop 32).take 8)
+private noncomputable def arD5 : X64P := chunksCode (ariscaDedupChunks.drop 40)
 
 private theorem ariscaDedup_code_split :
     ariscaDedupCert.code = arD0 ++ (arD1 ++ (arD2 ++ (arD3 ++ (arD4 ++ arD5)))) := by
@@ -985,7 +987,7 @@ theorem multiSolverCert_noBareRel : noBareRelLabelProg multiSolverCert.code = tr
     cecFdLC_noBareRel_mb, cecFdWrap_noBareRel_mb, ariscaDedup_noBareRel_mb,
     lrat_noBareRel_mb, order_noBareRel_mb, Bool.and_self]
 
-private theorem abiClean_append_true_mb (a b : _root_.Program)
+private theorem abiClean_append_true_mb (a b : Kraken.X64.Program)
     (ha : abiClean a = true) (hb : abiClean b = true) : abiClean (a ++ b) = true := by
   rw [abiClean_append, ha, hb]; rfl
 
@@ -1137,7 +1139,7 @@ public def lkSfMultiX64Built (img : RoCodeImage) : Prop :=
 -- computable `List _root_.Directive` (`0` `compileModule`, `0` `unsafe`, exact bit-for-bit
 -- `multiSolverCert.code`!).
 private meta def mkOneShardExprMb (nm : Lean.Name) : Lean.MetaM Lean.Expr := do
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy
   let consC := Lean.mkApp (Lean.mkConst ``List.cons [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
@@ -1162,12 +1164,12 @@ private meta def mkOneShardExprMb (nm : Lean.Name) : Lean.MetaM Lean.Expr := do
       else parts[lo]!
   return merge (parts.size + 1) 0 parts.size
 
-private noncomputable def lratFlatCode : _root_.Program := lratCert.code
-private noncomputable def orderFlatCode : _root_.Program := NativeGrindLinarith.orderCert.code
+private noncomputable def lratFlatCode : Kraken.X64.Program := lratCert.code
+private noncomputable def orderFlatCode : Kraken.X64.Program := NativeGrindLinarith.orderCert.code
 
 run_cmd do
   let ns ← Lean.getCurrNamespace
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let listDirTy := Lean.mkApp (Lean.mkConst ``List [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy
@@ -1222,7 +1224,7 @@ run_cmd do
 -- code offsets for `"lk_sf_native_bin_cb"` + ALL 6 linked binary entry symbols!
 #eval show Lean.CoreM Unit from do
   let t0 ← IO.monoMsNow
-  let solverCode : List _root_.Directive := mbSolverAllCode
+  let solverCode : List Kraken.X64.Directive := mbSolverAllCode
   let code := lkSfX64AllCode ++ lkSfNbX64Code ++ solverCode
   match assembleX64RoCodeImage {} lkSfMultiRoExports code multi6TableRoDefs with
   | .error e => throwError "assembleX64RoCodeImage failed on 1514-fn multi-bin image: {e}"
@@ -1667,7 +1669,7 @@ private theorem list_split_at_mb {α : Type _} :
     dsimp only [List.take, List.drop, List.getElem_cons_succ, List.cons_append]
     exact congrArg (x :: ·) (list_split_at_mb xs i (Nat.lt_of_succ_lt_succ hi))
 
-private theorem kbMul128Chunk_code_infix {p : _root_.Program} {k_kb : Nat}
+private theorem kbMul128Chunk_code_infix {p : Kraken.X64.Program} {k_kb : Nat}
     (hcKb : KLinked.kbCoreCert.code.IsInfixAt p k_kb) :
     kbMul128Chunk.compiled.code.IsInfixAt p
       (k_kb + (chunksCode (KLinked.kbCoreCert.chunks.take 10)).length) := by
@@ -1884,7 +1886,7 @@ private theorem codeSpecOk_lkSfModeVAndNb
     rw [haddr]
     exact hNb xs m Q X hnbSpec s ra R hargs hra hsp hm
 
-private theorem isInfixAt_multi {p tail : _root_.Program}
+private theorem isInfixAt_multi {p tail : Kraken.X64.Program}
     (hp : p = lkSfMultiAllX64Code ++ tail) :
     ∃ k1 k1b k2 k3a k3b knb k_kb k_bv k_cec k_fd k_fdw k_ar k_lr k_ord,
       lkSfRtX64Cert.code.IsInfixAt p k1 ∧
@@ -1901,19 +1903,19 @@ private theorem isInfixAt_multi {p tail : _root_.Program}
       ariscaDedupCert.code.IsInfixAt p k_ar ∧
       lratCert.code.IsInfixAt p k_lr ∧
       NativeGrindLinarith.orderCert.code.IsInfixAt p k_ord := by
-  let c1 : _root_.Program := lkSfRtX64Cert.code
-  let c1b : _root_.Program := lkSfAccX64Cert.code
-  let c2 : _root_.Program := lkSfTcX64SccCert.code
-  let c3a : _root_.Program := lkSfIndX64Cert.code
-  let c3b : _root_.Program := lkSfAdX64Cert.code
-  let cnb : _root_.Program := lkSfNbX64Cert.code
-  let cbv : _root_.Program := NativeBvSolve.bvSolveNativeCert.code
-  let ccec : _root_.Program := Core.cecCoreLC.code
-  let cfd : _root_.Program := FrontDoor.cecFdLC.code
-  let cfdw : _root_.Program := NativeCecFd.cecFdWrapCert.code
-  let car : _root_.Program := ariscaDedupCert.code
-  let clr : _root_.Program := lratCert.code
-  let cord : _root_.Program := NativeGrindLinarith.orderCert.code
+  let c1 : Kraken.X64.Program := lkSfRtX64Cert.code
+  let c1b : Kraken.X64.Program := lkSfAccX64Cert.code
+  let c2 : Kraken.X64.Program := lkSfTcX64SccCert.code
+  let c3a : Kraken.X64.Program := lkSfIndX64Cert.code
+  let c3b : Kraken.X64.Program := lkSfAdX64Cert.code
+  let cnb : Kraken.X64.Program := lkSfNbX64Cert.code
+  let cbv : Kraken.X64.Program := NativeBvSolve.bvSolveNativeCert.code
+  let ccec : Kraken.X64.Program := Core.cecCoreLC.code
+  let cfd : Kraken.X64.Program := FrontDoor.cecFdLC.code
+  let cfdw : Kraken.X64.Program := NativeCecFd.cecFdWrapCert.code
+  let car : Kraken.X64.Program := ariscaDedupCert.code
+  let clr : Kraken.X64.Program := lratCert.code
+  let cord : Kraken.X64.Program := NativeGrindLinarith.orderCert.code
   have hsfEq : lkSfX64AllCode = c1 ++ c1b ++ c2 ++ c3a ++ c3b := lkSfX64AllCode_eq
   have hnbEq : lkSfNbX64Code = cnb := (List.append_nil _).symm
   have hsolEq : multiSolverCert.code = cbv ++ ccec ++ cfd ++ cfdw ++ car ++ clr ++ cord :=
@@ -1926,31 +1928,31 @@ private theorem isInfixAt_multi {p tail : _root_.Program}
     rw [hp]; dsimp only [lkSfMultiAllX64Code, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12]
     rw [hsfEq, hnbEq, hsolEq]
     simp only [List.append_assoc]
-  have l0 : ∀ {x : _root_.Program} {k}, x.IsInfixAt (c1 ++ t1) k → x.IsInfixAt p k :=
+  have l0 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt (c1 ++ t1) k → x.IsInfixAt p k :=
     fun h => hp1 ▸ h
-  have l1 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t1 k → ∃ k', x.IsInfixAt p k' :=
+  have l1 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t1 k → ∃ k', x.IsInfixAt p k' :=
     fun h => ⟨_, l0 (list_isInfixAt_append_right h)⟩
-  have l2 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t2 k → ∃ k', x.IsInfixAt p k' :=
+  have l2 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t2 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l1 (list_isInfixAt_append_right (a := c1b) h)
-  have l3 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t3 k → ∃ k', x.IsInfixAt p k' :=
+  have l3 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t3 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l2 (list_isInfixAt_append_right (a := c2) h)
-  have l4 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t4 k → ∃ k', x.IsInfixAt p k' :=
+  have l4 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t4 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l3 (list_isInfixAt_append_right (a := c3a) h)
-  have l5 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t5 k → ∃ k', x.IsInfixAt p k' :=
+  have l5 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t5 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l4 (list_isInfixAt_append_right (a := c3b) h)
-  have l6 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t6 k → ∃ k', x.IsInfixAt p k' :=
+  have l6 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t6 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l5 (list_isInfixAt_append_right (a := cnb) h)
-  have l7 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t7 k → ∃ k', x.IsInfixAt p k' :=
+  have l7 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t7 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l6 (list_isInfixAt_append_right (a := cbv) h)
-  have l8 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t8 k → ∃ k', x.IsInfixAt p k' :=
+  have l8 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t8 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l7 (list_isInfixAt_append_right (a := ccec) h)
-  have l9 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t9 k → ∃ k', x.IsInfixAt p k' :=
+  have l9 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t9 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l8 (list_isInfixAt_append_right (a := cfd) h)
-  have l10 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t10 k → ∃ k', x.IsInfixAt p k' :=
+  have l10 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t10 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l9 (list_isInfixAt_append_right (a := cfdw) h)
-  have l11 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t11 k → ∃ k', x.IsInfixAt p k' :=
+  have l11 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t11 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l10 (list_isInfixAt_append_right (a := car) h)
-  have l12 : ∀ {x : _root_.Program} {k}, x.IsInfixAt t12 k → ∃ k', x.IsInfixAt p k' :=
+  have l12 : ∀ {x : Kraken.X64.Program} {k}, x.IsInfixAt t12 k → ∃ k', x.IsInfixAt p k' :=
     fun h => l11 (list_isInfixAt_append_right (a := clr) h)
   obtain ⟨k1b, h1b⟩ := l1 (list_isInfixAt_self_prefix c1b t2)
   obtain ⟨k2, h2⟩ := l2 (list_isInfixAt_self_prefix c2 t3)

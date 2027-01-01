@@ -131,6 +131,23 @@ private theorem dirs_rv32im_preserves_csrs [Kraken.Labels]
       cases w with
       | zero => exact ih s _ hret h
       | succ _ => exact False.elim h
+    | align alignment pad =>
+      unfold Directives.interp Directive.interp at h ⊢
+      cases ha : (alignment == 0) with
+      | true => simp only [ha, ite_true] at h ⊢; exact ih s _ hret h
+      | false =>
+        simp only [ha, Bool.false_eq_true, ite_false] at h ⊢
+        cases hp : (pc == pc + Int64.ofNat sz) with
+        | true => simp only [hp, ite_true] at h ⊢; exact ih s _ hret h
+        | false =>
+          simp only [hp, Bool.false_eq_true, ite_false] at h ⊢
+          cases pad <;> exact False.elim h
+    | nop _ => exact ih s _ hret h
+    | nops bytes =>
+      unfold Directives.interp Directive.interp at h ⊢
+      cases hb : (bytes == 0) with
+      | true => simp only [hb, ite_true] at h ⊢; exact ih s _ hret h
+      | false => simp only [hb, Bool.false_eq_true, ite_false] at h ⊢; exact ih s _ hret h
 
 private theorem eventually_rv32im_preserves_csrs (e : Executable)
     {P : MachineState 32 → Prop} {st : MachineState 32}

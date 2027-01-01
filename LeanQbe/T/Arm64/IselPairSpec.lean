@@ -46,6 +46,8 @@ set_option genInjectivity false
 
 namespace LeanQbe.T.Arm64
 
+open Kraken.AArch64
+
 /-- Byte scale of a register-width memory access (`4` for `.W32`, `8` for `.W64`). -/
 def regWidthScale (w : RegWidth) : Int := RegWidth.casesOn w 4 8
 
@@ -56,7 +58,7 @@ def pairOffsetOk (w : RegWidth) (off : Int) : Bool :=
 
 /-- Extract `Int64` from `.int64 v` (kernel-reducible helper). -/
 def constInt64? (e : ConstExpr) : Option Int64 :=
-  ConstExpr.casesOn e (fun _ => none) some none none (fun _ _ => none) (fun _ _ => none)
+  ConstExpr.casesOn e (fun _ => none) some none (fun _ _ => none) (fun _ _ => none)
     (fun _ => none) (fun _ => none)
 
 /-- Extract `Option XReg` from a `RegOrZr` (`none` for `XZR`/`WZR`). -/
@@ -151,8 +153,10 @@ def pairCand? (d : Directive) : Option PairCand :=
         f2 f2 f3 f3 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f3
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f3 f3 f4 f4 f4 f4
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4
-        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2)
+        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3
+        n f2 f1 f1 n)
     (fun _ => none) (fun _ => none) (fun _ _ => none)
+    (fun _ _ => none) (fun _ => none) (fun _ => none)
 
 /-- Try to fuse two adjacent `STR` candidates into one `STP` directive. -/
 def pairStoreAux? (w : RegWidth) (s1 : RegOrZr w) (b1 : RegOrSp .W64) (o1 : Int64)
@@ -205,8 +209,10 @@ def orr32XzrLsl (dir : Directive) (f : XReg → XReg → Int64 → Bool) : Bool 
                 false false false))
           (fun _ _ _ => false) dst rn sr)
         f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4
-        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 false f2)
+        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3
+        false f2 f1 f1 false)
     (fun _ => false) (fun _ => false) (fun _ _ => false)
+    (fun _ _ => false) (fun _ => false) (fun _ => false)
 
 /-- True iff `dir` is `ORR wd, wzr, wd` (`mov wd, wd`) for `d`. -/
 def isSelfMov32Reg (d : XReg) (dir : Directive) : Bool :=
@@ -229,8 +235,9 @@ def ubfmOp {α : Type} (d : Directive) (n : α)
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f3 f3 f4 f4 f4 f4
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 (fun {w} => f w)
         f2 f2 f2 f2 f2 f2 f4 f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4
-        f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2)
+        f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2 f1 f1 n)
     (fun _ => n) (fun _ => n) (fun _ _ => n)
+    (fun _ _ => n) (fun _ => n) (fun _ => n)
 
 /-- Extract `(w, rd, rn, immr, imms)` when `d` is `UBFM rd, rn, #immr, #imms` on GPRs. -/
 def ubfmReg? (d : Directive) : Option (RegWidth × XReg × XReg × Nat × Nat) :=
@@ -388,8 +395,9 @@ def selfOrrStep? (d1 d2 : Directive) : Option Directive :=
               some (.instr ⟨.W64, .CSINC dst rn rm cc⟩)
             else n) dst rn rm)
         (onCsel .CSINV) (onCsel .CSNEG)
-        f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2)
+        f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2 f1 f1 n)
     (fun _ => none) (fun _ => none) (fun _ _ => none)
+    (fun _ _ => none) (fun _ => none) (fun _ => none)
 
 /-- Single-step adjacency matcher combining two `STR`s into `STP`, two `LDR`s into `LDP`, or
 eliding a redundant 32-bit self-`ORR` after a upper-32-zeroing 64-bit `AND_i`/`UBFM`. -/
@@ -469,9 +477,10 @@ def movImmDst? (d : Directive) : Option XReg :=
             (fun dst rn => RegOrZr.casesOn (motive := fun _ _ => Option XReg) rn fun rx _ =>
               XRegOrXzr.casesOn rx (fun _ => n) (onInt e (regOrSpNonSpDst? dst))) dst rn)
           f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4 onMov f3 onMov
-          f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2)
+          f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2 f1 f1 n)
       ins.operation)
     (fun _ => none) (fun _ => none) (fun _ _ => none)
+    (fun _ _ => none) (fun _ => none) (fun _ => none)
 
 /-- Indexed `3 -> 2` matcher helper for `STR`/`LDR [rb, ri, ext]; ADD X16; STR/LDR [X16, #±sc]`. -/
 def pairStep3IdxAux? (isStore : Bool) (w : RegWidth) (t1 : RegOrZr w) (a1 : AddrExpr)
@@ -509,8 +518,10 @@ def pairStep3Idx? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
         f2 f2 f3 f3 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f3
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f3 f3 f4 f4 f4 f4
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4
-        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2)
+        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3
+        n f2 f1 f1 n)
     (fun _ => none) (fun _ => none) (fun _ _ => none)
+    (fun _ _ => none) (fun _ => none) (fun _ => none)
 
 /-- Match `STR [b, #o1]; MOVZ/MOVN/ORR_i d, #c; STR [b, #o2]` -> `[d2, STP [b, #lo]]`. -/
 def pairStep3Mov? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
@@ -558,8 +569,10 @@ def addEOp {α : Type} (d : Directive) (n : α)
         f2 f2 f2 f2 f3 f3 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f3 (fun {w} => f w)
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f3 f3 f4 f4 f4 f4
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4
-        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2)
+        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3
+        n f2 f1 f1 n)
     (fun _ => n) (fun _ => n) (fun _ _ => n)
+    (fun _ _ => n) (fun _ => n) (fun _ => n)
 
 /-- Extract `(w, rd, rn, imv, sh)` when `d` is `ADD_e rd, rn, #imv, sh` on GPRs. -/
 def addImmShiftReg? (d : Directive) : Option (RegWidth × XReg × XReg × Int64 × ImmShift) :=
@@ -694,8 +707,9 @@ def aluRW? (d : Directive) : Option (List XRegOrSp × Option XReg) :=
         (fun {_} s1 _ _ _ => some (regOrZrReads s1, none))
         (fun {_} s1 s2 _ _ => some (regOrZrReads s1 ++ regOrZrReads s2, none))
         (fun {_} s1 _ _ _ => some (regOrZrReads s1, none))
-        f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2)
+        f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2 f1 f1 n)
     (fun _ => none) (fun _ => none) (fun _ _ => none)
+    (fun _ _ => none) (fun _ => none) (fun _ => none)
 
 /-- Normalized view of an unindexed `LDP`/`STP` directive for commuting scans. -/
 inductive PairMemPair where
@@ -717,8 +731,10 @@ def pairMemPair? (d : Directive) : Option PairMemPair :=
         f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f3
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f3 f3 f4 f4 f4 f4
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4
-        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2)
+        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3
+        n f2 f1 f1 n)
     (fun _ => none) (fun _ => none) (fun _ _ => none)
+    (fun _ _ => none) (fun _ => none) (fun _ => none)
 
 /-- Extract pure read registers of an `AddrExpr` (`none` if non-`int64` immediate or Pre/Post). -/
 def pureAddrReads? (a : AddrExpr) : Option (List XRegOrSp) :=
@@ -749,8 +765,10 @@ def otherLoadRW? (d : Directive) : Option (List XRegOrSp × Option XReg) :=
         (fun dst src => AddrOrLit.casesOn src (onLd dst) (fun _ => n)) f2 f3
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f3 f3 f4 f4 f4 f4
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4
-        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2)
+        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3
+        n f2 f1 f1 n)
     (fun _ => none) (fun _ => none) (fun _ _ => none)
+    (fun _ _ => none) (fun _ => none) (fun _ => none)
 
 /-- Check whether `ox : Option XReg` conflicts with 64-bit base register `b`. -/
 def optXRegConflictsBase (ox : Option XReg) (b : RegOrSp .W64) : Bool :=
@@ -1012,9 +1030,11 @@ def addIdxExpr? (d : Directive) : Option (XReg × XReg × XReg × Bool × MemExt
             dst rn sr)
           f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f3 f3 f4 f4 f4 f4
           f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4
-          f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 n f2)
+          f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3
+          n f2 f1 f1 n)
       ins.operation)
     (fun _ => none) (fun _ => none) (fun _ _ => none)
+    (fun _ _ => none) (fun _ => none) (fun _ => none)
 
 /-- Rebase a `PairCand` directive to base `newBase` (preserving width, transfer reg, offset). -/
 def rebaseCandDir (newBase : RegOrSp .W64) (c : PairCand) : Directive :=
@@ -1279,8 +1299,10 @@ def isPurePairMem (d : Directive) : Bool :=
         f2 f2 f3 f3 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f3
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f3 f3 f4 f4 f4 f4
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4
-        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 false f2)
+        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3
+        false f2 f1 f1 false)
     (fun _ => false) (fun _ => false) (fun _ _ => false)
+    (fun _ _ => false) (fun _ => false) (fun _ => false)
 
 /-- Match `[UBFM rd1, rn, immr, imms; mid; UBFM rd2, rn, immr, imms; ADD_e rd2, rd2, #imm; dMem]`
 (where `rd1 ≠ rn`, `mid` does not write `rd1` or `rn`, and `dMem` is a pure memory op) ->
@@ -1525,8 +1547,9 @@ def isPairMemDir (d : Directive) : Bool :=
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f3 f3 f4 f4 f4 f4
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4
         f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1
-        f2 f2 f3 f3 (fb ()) f2)
+        f2 f2 f3 f3 (fb ()) f2 f1 f1 (fb ()))
     (fun _ => false) (fun _ => false) (fun _ _ => false)
+    (fun _ _ => false) (fun _ => false) (fun _ => false)
 
 /-- True iff `d` can appear inside a multi-directive pairing chunk (never a label, NOP,
 branch, call, return, or PC-relative op). -/
@@ -1544,12 +1567,14 @@ def isPairMidDir (d : Directive) : Bool :=
           Literal.casesOn l (fun _ => false) (fun _ => true))
         t2 f2 f2 t3 t3 t2 f2 f2 f2 t2 f2 t2 f2 f2 f2 t2 f2 t2 f2 f3
         (fun _ _ rhs => ExtOrImmReg.casesOn rhs (fun _ => true) fun im =>
-          ConstExpr.casesOn im.imm (fun _ => true) (fun _ => true) true true
+          ConstExpr.casesOn im.imm (fun _ => true) (fun _ => true) true
             (fun _ _ => true) (fun _ _ => true) (fun _ => true) (fun _ => false))
         t3 t3 t3 t3 t3 t3 t3 t3 t3 t3 t3 t3 t3 t4 t4 t3 t3 t4 t4 t4 t4
         t3 t3 t3 t3 t3 t3 t3 t3 t3 t3 t3 t3 f4 t4 t4 t2 t2 t2 t2 t2 t2 t4
-        t3 t3 t3 t3 t3 t3 t3 t4 t4 t4 t4 t4 t4 t4 t4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 false f2)
+        t3 t3 t3 t3 t3 t3 t3 t4 t4 t4 t4 t4 t4 t4 t4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3
+        false f2 f1 f1 false)
     (fun _ => false) (fun _ => false) (fun _ _ => false)
+    (fun _ _ => false) (fun _ => false) (fun _ => false)
 
 end LeanQbe.T.Arm64
 end

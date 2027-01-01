@@ -23,6 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Lk4fSingleFileRoImgMono
 
+open Kraken.X64
 open LeanQbe.T.Asm
 open LeanQbe.T.Amd64.AsmV2
 
@@ -290,9 +291,12 @@ private theorem encodeAvxPacket_mono
         | mem _ => exact h
     | movaps d s | movdqu d s | movdqa d s =>
       dsimp only [encodeAvxPacket] at h ⊢; exact hSseMove _ _ _ _ _ d s h
-    | addps d s | subps d s | paddd d s | pshufb d s | sha256rnds2 d s | sha256msg1 d s
+    | addps d s | subps d s | pshufb d s | sha256rnds2 d s | sha256msg1 d s
     | sha256msg2 d s | pshufd d s _ | palignr d s _ | pblendw d s _ =>
       dsimp only [encodeAvxPacket] at h ⊢; exact hSseBin _ _ _ _ d s h
+    | padd n d s =>
+      cases n <;>
+        (dsimp only [encodeAvxPacket] at h ⊢; first | exact hSseBin _ _ _ _ d s h | exact h)
     | vmovIn n rd s =>
       cases rd with | xmm rx => dsimp only [encodeAvxPacket] at h ⊢; exact hVexGpr false n rx s h
     | vmovOut n d rs =>
@@ -302,8 +306,12 @@ private theorem encodeAvxPacket_mono
     | vzeroupper => dsimp only [encodeAvxPacket] at h ⊢; exact h
     | vmovups d s | vmovdqu d s =>
       dsimp only [encodeAvxPacket] at h ⊢; exact hVexMove _ _ _ _ .W128 d s h
-    | vpaddd d s1 s2 => dsimp only [encodeAvxPacket] at h ⊢; exact hVpaddd .W128 d s1 s2 h
-    | vpsrld _ _ _ | vpsrlq _ _ _ | vpsllq _ _ _ => dsimp only [encodeAvxPacket] at h ⊢; exact h
+    | vpadd n d s1 s2 =>
+      cases n <;>
+        (dsimp only [encodeAvxPacket] at h ⊢; first | exact hVpaddd .W128 d s1 s2 h | exact h)
+    | vpsrl n d s cnt | vpsll n d s cnt =>
+      cases n <;> cases d <;> cases s <;> cases cnt <;>
+        (dsimp only [encodeAvxPacket] at h ⊢; exact h)
     | vaddsd rd r1 s2 | vsubsd rd r1 s2 | vmulsd rd r1 s2 | vdivsd rd r1 s2
     | vsqrtsd rd r1 s2 | vfmadd231sd rd r1 s2 =>
       cases rd with | xmm _ => cases r1 with | xmm _ =>
@@ -328,18 +336,38 @@ private theorem encodeAvxPacket_mono
       cases s with
       | avx rs => cases rs with | xmm _ => exact h
       | mem _ => exact withRipEst_mem_mono hmono h
-    | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2 | vaddpd rd r1 s2 | vsubpd rd r1 s2
-    | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2 | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
+    | vpand d s1 s2 | vpxor d s1 s2 =>
+      cases d <;> cases s1 <;>
+        (dsimp only [encodeAvxPacket] at h ⊢
+         first | exact hVexPd3 _ _ _ _ .W128 _ _ s2 h | exact h)
+    | vpcmpeq n d s1 s2 =>
+      cases n <;> cases d <;> cases s1 <;>
+        (dsimp only [encodeAvxPacket] at h ⊢
+         first | exact hVexPd3 _ _ _ _ .W128 _ _ s2 h | exact h)
+    | vaddpd rd r1 s2 | vsubpd rd r1 s2 | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2
+    | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
       dsimp only [encodeAvxPacket] at h ⊢; exact hVexPd3 _ _ _ _ .W128 rd r1 s2 h
     | _ => dsimp only [encodeAvxPacket] at h ⊢; exact h
   | W256 =>
     cases op with
     | vmovups d s | vmovdqu d s =>
       dsimp only [encodeAvxPacket] at h ⊢; exact hVexMove _ _ _ _ .W256 d s h
-    | vpaddd d s1 s2 => dsimp only [encodeAvxPacket] at h ⊢; exact hVpaddd .W256 d s1 s2 h
-    | vpsrld _ _ _ | vpsrlq _ _ _ | vpsllq _ _ _ => dsimp only [encodeAvxPacket] at h ⊢; exact h
-    | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2 | vaddpd rd r1 s2 | vsubpd rd r1 s2
-    | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2 | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
+    | vpadd n d s1 s2 =>
+      cases n <;>
+        (dsimp only [encodeAvxPacket] at h ⊢; first | exact hVpaddd .W256 d s1 s2 h | exact h)
+    | vpsrl n d s cnt | vpsll n d s cnt =>
+      cases n <;> cases d <;> cases s <;> cases cnt <;>
+        (dsimp only [encodeAvxPacket] at h ⊢; exact h)
+    | vpand d s1 s2 | vpxor d s1 s2 =>
+      cases d <;> cases s1 <;>
+        (dsimp only [encodeAvxPacket] at h ⊢
+         first | exact hVexPd3 _ _ _ _ .W256 _ _ s2 h | exact h)
+    | vpcmpeq n d s1 s2 =>
+      cases n <;> cases d <;> cases s1 <;>
+        (dsimp only [encodeAvxPacket] at h ⊢
+         first | exact hVexPd3 _ _ _ _ .W256 _ _ s2 h | exact h)
+    | vaddpd rd r1 s2 | vsubpd rd r1 s2 | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2
+    | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
       dsimp only [encodeAvxPacket] at h ⊢; exact hVexPd3 _ _ _ _ .W256 rd r1 s2 h
     | vbroadcastsd rd s =>
       cases rd with | ymm rx =>
@@ -377,21 +405,24 @@ private theorem encodeAvxPacket_mono
     | vpandq rd r1 s2 | vpxorq rd r1 s2 =>
       cases rd with | zmm _ => cases r1 with | zmm _ =>
         dsimp only [encodeAvxPacket] at h ⊢; exact hEvexPd3 _ _ _ _ _ _ s2 h
-    | vpternlogd d s2 s3 imm =>
-      unfold encodeAvxPacket encodeEvexTernlogD at h ⊢
-      cases d with
-      | mem _ => exact h
-      | avx rd =>
-        cases rd with | zmm rdx =>
-        cases s2 with
+    | vpternlog n d s2 s3 imm =>
+      cases n with
+      | W8 | W16 | W64 => dsimp only [encodeAvxPacket] at h ⊢; exact h
+      | W32 =>
+        unfold encodeAvxPacket encodeEvexTernlogD at h ⊢
+        cases d with
         | mem _ => exact h
-        | avx r2 =>
-          cases r2 with | zmm r2x =>
-          m_opt (xmmToReg64? rdx) at h; m_opt (xmmToReg64? r2x) at h
-          m_exc (resolveImm8Const "vpternlogd" imm) at h
-          cases s3 with
-          | avx r3 => cases r3 with | zmm _ => exact h
-          | mem _ => exact withRipEst_memS_mono hmono h
+        | avx rd =>
+          cases rd with | zmm rdx =>
+          cases s2 with
+          | mem _ => exact h
+          | avx r2 =>
+            cases r2 with | zmm r2x =>
+            m_opt (xmmToReg64? rdx) at h; m_opt (xmmToReg64? r2x) at h
+            m_exc (resolveImm8Const "vpternlogd" imm) at h
+            cases s3 with
+            | avx r3 => cases r3 with | zmm _ => exact h
+            | mem _ => exact withRipEst_memS_mono hmono h
     | vbroadcastsd rd s =>
       cases rd with | zmm rx =>
       unfold encodeAvxPacket encodeEvexBroadcastSd at h ⊢; m_opt (xmmToReg64? rx) at h
@@ -413,19 +444,34 @@ private theorem encodeAvxPacket_mono
       cases d with
       | avx rd => cases rd with | ymm _ => exact h
       | mem _ => exact withRipEst_memS_mono hmono h
-    | vpsrlq rd rs _ | vpsllq rd rs _ =>
-      cases rd with | zmm _ => cases rs with | zmm _ => dsimp only [encodeAvxPacket] at h ⊢; exact h
+    | vpsrl n d s cnt | vpsll n d s cnt =>
+      cases n <;> cases cnt <;> cases d with
+      | mem _ => dsimp only [encodeAvxPacket] at h ⊢; exact h
+      | avx rd =>
+        cases rd with | zmm _ =>
+        cases s with
+        | mem _ => dsimp only [encodeAvxPacket] at h ⊢; exact h
+        | avx rs => cases rs with | zmm _ => dsimp only [encodeAvxPacket] at h ⊢; exact h
     | vmovups d s | vmovdqu d s =>
       dsimp only [encodeAvxPacket] at h ⊢; exact hVexMove _ _ _ _ .W512 d s h
-    | vpaddd d s1 s2 => dsimp only [encodeAvxPacket] at h ⊢; exact hVpaddd .W512 d s1 s2 h
-    | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2
+    | vpadd n d s1 s2 =>
+      cases n <;>
+        (dsimp only [encodeAvxPacket] at h ⊢; first | exact hVpaddd .W512 d s1 s2 h | exact h)
+    | vpand d s1 s2 | vpxor d s1 s2 =>
+      cases d <;> cases s1 <;>
+        (dsimp only [encodeAvxPacket] at h ⊢
+         first | exact hVexPd3 _ _ _ _ .W512 _ _ s2 h | exact h)
+    | vpcmpeq n d s1 s2 =>
+      cases n <;> cases d <;> cases s1 <;>
+        (dsimp only [encodeAvxPacket] at h ⊢
+         first | exact hVexPd3 _ _ _ _ .W512 _ _ s2 h | exact h)
     | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
       dsimp only [encodeAvxPacket] at h ⊢; exact hVexPd3 _ _ _ _ .W512 rd r1 s2 h
     | _ => dsimp only [encodeAvxPacket] at h ⊢; exact h
 
 private theorem encodeNonBranchPacket_mono
     {rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)} (hmono : RipMono rr1 rr2)
-    {ins : _root_.Instr} {pkt : EncPacket}
+    {ins : Kraken.X64.Instr} {pkt : EncPacket}
     (h : encodeNonBranchPacket rr1 ins = .ok pkt) :
     encodeNonBranchPacket rr2 ins = .ok pkt := by
   cases ins with
@@ -435,7 +481,7 @@ private theorem encodeNonBranchPacket_mono
     | W64 => exact encodeAvxPacket_mono hmono h
   | regular aw w op =>
     cases aw with
-    | W8 | W16 | W32 => exact h
+    | W8 | W16 | W32 => cases op <;> exact h
     | W64 =>
       cases op with
       | add d s | or d s | adc d s | sbb d s | and d s | sub d s | xor d s | cmp d s =>
@@ -591,11 +637,11 @@ private theorem encodeNonBranchPacket_mono
 public theorem encodeDirectiveAt_mono {rc : RelaxChoices}
     {L1 L2 : String → Option Nat}
     (hL : ∀ s off, L1 s = some off → L2 s = some off)
-    {pc br : Nat} {d : _root_.Directive} {r : List UInt8 × Nat}
+    {pc br : Nat} {d : Kraken.X64.Directive} {r : List UInt8 × Nat}
     (h : encodeDirectiveAt rc L1 pc br d = .ok r) :
     encodeDirectiveAt rc L2 pc br d = .ok r := by
   cases d with
-  | label _ | byteArray _ | word _ _ => exact h
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact h
   | instr ins =>
     unfold encodeDirectiveAt at h ⊢
     dsimp only [bind, Except.bind] at h ⊢

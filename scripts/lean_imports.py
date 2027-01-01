@@ -838,6 +838,60 @@ def classify_git_edit_kind(root: Path, rel_str: str, base: str | None) -> str:
     return classify_lean_diff_edit_kind(old.stdout, p.read_text(encoding="utf-8"))
 
 
+def classify_git_edit_kinds(
+    root: Path, rel_strs: Sequence[str], base: str | None
+) -> dict[str, str]:
+    """Batch-classify workspace `.lean` files against `base` as `'proof'` or `'olean'`."""
+    rels = list(rel_strs)
+    out: dict[str, str] = {r: "olean" for r in rels}
+    if not rels or not base:
+        return out
+    if run_git(root, "rev-parse", "--verify", f"{base}^{{commit}}").returncode != 0:
+        return out
+    base_ref = base
+    mb = run_git(root, "merge-base", base, "HEAD")
+    if mb.returncode == 0 and mb.stdout.strip():
+        base_ref = mb.stdout.strip()
+    payload = ("\n".join(f"{base_ref}:{r}" for r in rels) + "\n").encode("utf-8")
+    proc = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "--batch"],
+        input=payload,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return out
+    raw = proc.stdout
+    pos = 0
+    for rel in rels:
+        nl = raw.find(b"\n", pos)
+        if nl == -1:
+            break
+        hdr = raw[pos:nl]
+        pos = nl + 1
+        if hdr.endswith(b" missing") or hdr.endswith(b" ambiguous"):
+            continue
+        parts = hdr.rsplit(b" ", 2)
+        if len(parts) != 3:
+            break
+        obj_type, size_b = parts[1], parts[2]
+        try:
+            size = int(size_b)
+        except ValueError:
+            break
+        body = raw[pos : pos + size]
+        pos += size + 1
+        if obj_type != b"blob":
+            continue
+        p = root / rel
+        if not p.is_file():
+            continue
+        out[rel] = classify_lean_diff_edit_kind(
+            body.decode("utf-8", errors="replace"), p.read_text(encoding="utf-8")
+        )
+    return out
+
+
 def _scan_import_all_one(args: tuple[str, str]) -> list[tuple[str, ImportStmt]]:
     """Parse header imports of one file and return any `import all` statements."""
     root_str, rel_str = args
@@ -1310,7 +1364,7 @@ def scan_forbidden_tokens_with_count(
 ) -> tuple[int, list[str]]:
     """Scan tracked/untracked non-Kraken `.lean` files (optionally restricted to `subdir`)."""
     excludes = (
-        "Kraken", "Kraken*.lean", "LeanQbe/Bedrock2", "LeanQbeBedrock2.lean",
+        "Kraken", "Kraken*.lean", "bugfinders", "LeanQbe/Bedrock2", "LeanQbeBedrock2.lean",
         "Att2Intel.lean", "Bedrock2C.lean",
     )
     sub_norm = subdir.strip().strip("/") if subdir else ""
@@ -1480,6 +1534,50 @@ def _batch_diff_changed_lines(
     return out
 
 
+BARE_REPO_READ_FILE_RE = re.compile(
+    r"\bIO\.FS\.read(?:Bin)?File\s*(?:\(\s*|\<\|\s*|\$\s*)?"
+    r"(?:System\.FilePath\.mk\s+)?"
+    r'(?<!\\)"((?:LeanQbe|tier1|native|attest|examples|tools)/[^"\n]*)"'
+)
+
+
+def check_bare_repo_read_file(rel_path: str, text: str) -> list[str]:
+    """Reject bare CWD-relative `IO.FS.read[Bin]File "<repo-dir>/..."` in `LeanQbe/**/*.lean`."""
+    norm = rel_path.lstrip("./")
+    if not norm.startswith("LeanQbe/") or not norm.endswith(".lean"):
+        return []
+    if "IO.FS.read" not in text:
+        return []
+    no_cmts = strip_comments_only(text)
+    if "IO.FS.read" not in no_cmts:
+        return []
+    errs: list[str] = []
+    for m in BARE_REPO_READ_FILE_RE.finditer(no_cmts):
+        lineno = no_cmts.count("\n", 0, m.start()) + 1
+        bad_path = m.group(1)
+        snippet = " ".join(m.group(0).split())
+        errs.append(
+            f"{rel_path}:{lineno}: bare CWD-relative file read `{snippet}` "
+            f"(path `{bad_path}`); use `LeanQbe.T.Frontend.C0.resolveRepoFilePath` "
+            "so sub-package builds (e.g. `cd tier1 && lake build ...`) work from any CWD"
+        )
+    return errs
+
+
+def scan_bare_repo_read_files(root: Path) -> list[str]:
+    """Scan all tracked/working-tree `LeanQbe/**/*.lean` files for bare CWD-relative reads."""
+    errs: list[str] = []
+    root_str = os.fspath(root)
+    for rel_str in list_lean_file_strs(root, "LeanQbe"):
+        full_str = os.path.join(root_str, rel_str)
+        if not os.path.isfile(full_str):
+            continue
+        with open(full_str, "r", encoding="utf-8") as fh:
+            text = fh.read()
+        errs.extend(check_bare_repo_read_file(rel_str, text))
+    return errs
+
+
 def _hygiene_worker(
     args: tuple[str, str, set[str] | None],
 ) -> tuple[str, dict[str, object] | None, list[str]]:
@@ -1500,6 +1598,7 @@ def _hygiene_worker(
         if tracked_lean is not None
         else []
     )
+    imp_errs.extend(check_bare_repo_read_file(rel_path, text))
     return rel_path, rep, imp_errs
 
 
@@ -1539,7 +1638,7 @@ _TIER1_SRCDIR_PREFIXES: tuple[str, ...] = (
     "Examples/WasmSfiLz4/",
     "Test/",
 )
-_HYGIENE_CHANGED_EXCLUDES: tuple[str, ...] = ("bv_decide_qbe/", "tier1/", "native/")
+_HYGIENE_CHANGED_EXCLUDES: tuple[str, ...] = ("bv_decide_qbe/", "tier1/", "native/", "bugfinders/")
 
 LEGACY_RATCHET_CATEGORIES: tuple[str, ...] = (
     "legacy-sep-ac",
@@ -2529,7 +2628,7 @@ def run_preflight_tcb_c0_guards(root: Path, base: str) -> tuple[int, list[str]]:
     work_items: list[tuple[str, str, set[int], str | None]] = []
     touched_scopes: dict[str, object] = {}
     for rel in sorted(changed_lines_map):
-        if rel.startswith("archive/") or is_kraken_path(rel):
+        if rel.startswith(("archive/", "bugfinders/")) or is_kraken_path(rel):
             continue
         if not os.path.isfile(os.path.join(root_str, rel)):
             continue

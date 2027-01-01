@@ -20,6 +20,8 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
+open Kraken.X64
+
 
 /-! ## 1. `validPacket`, Descriptor Lookup, and RIP-Estimate Length Invariance -/
 

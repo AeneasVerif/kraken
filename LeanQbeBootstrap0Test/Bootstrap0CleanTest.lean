@@ -34,6 +34,7 @@ set_option autoImplicit false
 
 namespace LeanQbeBootstrap0Test.Bootstrap0CleanTest
 
+open Kraken.X64
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.Amd64
