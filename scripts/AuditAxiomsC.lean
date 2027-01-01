@@ -2339,7 +2339,7 @@ public def betaAppA (v : Expr) (as : Array Expr) (i : Nat) : Expr :=
   if h : i < as.size then match v.consumeMData with
     | .lam _ _ b _ => betaAppA (b.instantiate1 as[i]) as (i + 1)
     | _ => mkAppN v (as.extract i as.size) else v
-private def isSortDomA (cP : Kernel.Environment) : Nat → Expr → Bool
+public def isSortDomA (cP : Kernel.Environment) : Nat → Expr → Bool
   | 0, _ => true
   | f + 1, e0 => match e0.consumeMData with
     | .forallE _ _ b _ => isSortDomA cP f b

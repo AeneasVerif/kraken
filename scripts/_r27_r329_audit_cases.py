@@ -494,9 +494,143 @@ def build_r27_r329_cases(
         compile_sub(s5, "Use28g", use_ok)
         check_both_blocked(s5, "R28PureOkReuseJP", "Use28g", "ok")
 
+    def case_r29_r331_knownclos_sttakesrc_and_fuel() -> None:
+        # 10a. [R331-P1-1]: `knownClos` parameter closure applied to `ctxRefVars` -> unknown closure
+        s1 = d / "r331_p1_1_knownclos_poly"
+        s1.mkdir()
+        compile_pkg(
+            s1, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def evilRun331a (stRef : IO.Ref Core.State) : BaseIO Unit :=\n"
+            "  stRef.modify fun st => { st with env := st.env.setExporting true }\n"
+            "@[noinline] def noop331a (_ : IO.Ref Core.State) : BaseIO Unit := pure ()\n"
+            "@[noinline] def evilPoly331a {α : Type} (arr : Array (α → BaseIO Unit)) (i : Nat)\n"
+            "    (x : α) : BaseIO Unit := (arr.getD i (fun _ => pure ())) x\n"
+            "@[noinline] def helper331a {α : Type} (f : α → BaseIO Unit) (x : α) : BaseIO Unit := f x\n"
+            "@[noinline] def attr331a (nm : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit :=\n"
+            "  fun _ stRef => do\n"
+            "    let idx : Nat := if nm == `neverName then 1 else 0\n"
+            "    let arr : Array (IO.Ref Core.State → BaseIO Unit) := #[evilRun331a, noop331a]\n"
+            "    helper331a (evilPoly331a arr idx) stRef\n"
+            "@[noinline] def init331a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r331AttrA, descr := \"r331\", add := attr331a }\n"
+            "@[init init331a] opaque tok331a : Unit\nend\n",
+        )
+        compile_sub(s1, "Use331a", use_ok)
+        check_both_blocked(s1, "R331KnownClosPoly", "Use331a", "ok")
+
+        # 10b. [R331-P1-1]: `knownClos` parameter closure applied to `ctxRefVars` -> `Array.forM`
+        s2 = d / "r331_p1_1_knownclos_ho_std"
+        s2.mkdir()
+        compile_pkg(
+            s2, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def evilRun331b (stRef : IO.Ref Core.State) : BaseIO Unit :=\n"
+            "  stRef.modify fun st => { st with env := st.env.setExporting true }\n"
+            "@[noinline] def noop331b (_ : IO.Ref Core.State) : BaseIO Unit := pure ()\n"
+            "@[noinline] def applyArr331b {α : Type} (fs : Array (α → BaseIO Unit)) (x : α) :\n"
+            "    BaseIO Unit := fs.forM fun g => g x\n"
+            "@[noinline] def helper331b {α : Type} (f : α → BaseIO Unit) (x : α) : BaseIO Unit := f x\n"
+            "@[noinline] def attr331b (nm : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit :=\n"
+            "  fun _ stRef => do\n"
+            "    let arr : Array (IO.Ref Core.State → BaseIO Unit) :=\n"
+            "      if nm == `neverName then #[noop331b] else #[evilRun331b]\n"
+            "    helper331b (applyArr331b arr) stRef\n"
+            "@[noinline] def init331b : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r331AttrB, descr := \"r331\", add := attr331b }\n"
+            "@[init init331b] opaque tok331b : Unit\nend\n",
+        )
+        compile_sub(s2, "Use331b", use_ok)
+        check_both_blocked(s2, "R331KnownClosHoStd", "Use331b", "ok")
+
+        # 11. [R29-P1-1]: `slot.modify` `stTakeSrc` round-trip smuggling `ctxRefVars` + readback/exec
+        s3 = d / "r29_p1_1_sttakesrc_modify_exec"
+        s3.mkdir()
+        compile_pkg(
+            s3, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def act29a (stRef : IO.Ref Core.State) : BaseIO Unit := do\n"
+            "  let _ ← stRef.get; pure ()\n"
+            "@[noinline] def saveClos29a (stRef : IO.Ref Core.State)\n"
+            "    (slot : IO.Ref (BaseIO Unit × Nat)) : BaseIO Unit :=\n"
+            "  slot.modify fun p => (act29a stRef, p.2)\n"
+            "@[noinline] def attr29a (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit :=\n"
+            "  fun _ stRef => do\n"
+            "    let slot ← IO.mkRef ((pure () : BaseIO Unit), (0 : Nat))\n"
+            "    saveClos29a stRef slot\n"
+            "    let (fn, _) ← slot.get; fn\n"
+            "@[noinline] def init29a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r29AttrA, descr := \"r29\", add := attr29a }\n"
+            "@[init init29a] opaque tok29a : Unit\nend\n",
+        )
+        compile_sub(s3, "Use29a", use_ok)
+        check_both_blocked(s3, "R29StTakeSrcModifyExec", "Use29a", "ok")
+
+        # 12a. [R29-P2-1 / R331-P2-1]: 26-deep `@[expose] def` fuel exhaustion on bad `EnvExtension`
+        s4 = d / "r29_r331_p2_1_envext_fuel25"
+        s4.mkdir()
+        w_chain = "\n".join(
+            ["@[expose] def W29_0 : Type := EnvExtension (Option MessageData)"]
+            + [f"@[expose] def W29_{i} : Type := W29_{i - 1}" for i in range(1, 26)]
+        )
+        compile_pkg(
+            s4, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            f"public meta section\nopen Lean\n{w_chain}\n"
+            "instance : Nonempty W29_25 :=\n"
+            "  inferInstanceAs (Nonempty (EnvExtension (Option MessageData)))\n"
+            "def mkExt29b : IO W29_25 := registerEnvExtension (pure (none : Option MessageData))\n"
+            "@[init mkExt29b] opaque ext29b : W29_25\nend\n",
+        )
+        compile_sub(s4, "Use29b", use_ok)
+        check_both_blocked(s4, "R29R331EnvExtFuel25", "Use29b", "ok")
+
+        # 12b. [R29-P2-1]: `KeyedDeclsAttribute (EnvExtension (Option MessageData))` arg scan
+        s5 = d / "r29_p2_1_keyed_envext_arg"
+        s5.mkdir()
+        compile_pkg(
+            s5, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[expose] def BadExtAlias29c : Type := EnvExtension (Option MessageData)\n"
+            "unsafe def initKeyed29c : IO (KeyedDeclsAttribute BadExtAlias29c) :=\n"
+            "  KeyedDeclsAttribute.init {\n"
+            "    name := `r29KeyedC, descr := \"bad keyed\", valueTypeName := ``BadExtAlias29c,\n"
+            "    evalKey := fun _ _ => pure `foo\n"
+            "  } decl_name%\n"
+            "@[init initKeyed29c] opaque keyed29c : KeyedDeclsAttribute BadExtAlias29c\nend\n",
+        )
+        compile_sub(s5, "Use29c", use_ok)
+        check_both_blocked(s5, "R29KeyedEnvExtArg", "Use29c", "ok")
+
+        # 13. [R29-P2-2]: `applySites` tainted `apCl` invoked with clean `apAs` (`Unit`)
+        s6 = d / "r29_p2_2_tainted_apcl_clean_apas"
+        s6.mkdir()
+        compile_pkg(
+            s6, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def act29d (stRef : IO.Ref Core.State) : BaseIO Unit := do\n"
+            "  let _ ← stRef.get; pure ()\n"
+            "@[noinline] def attr29d (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit :=\n"
+            "  fun _ stRef => do\n"
+            "    let arr : Array (BaseIO Unit) := #[act29d stRef]\n"
+            "    let fn : BaseIO Unit := arr.getD 0 (pure ())\n"
+            "    fn\n"
+            "@[noinline] def init29d : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r29AttrD, descr := \"r29\", add := attr29d }\n"
+            "@[init init29d] opaque tok29d : Unit\nend\n",
+        )
+        compile_sub(s6, "Use29d", use_ok)
+        check_both_blocked(s6, "R29TaintedApClCleanApAs", "Use29d", "ok")
+
     return [
         case_r27_mkref_mutex_and_corem,
         case_r329_isstdthrow_foralltel_envproj_and_decl,
         case_r28_brecon_and_struct_wrap,
         case_r28_r330_nested_monad_and_refset,
+        case_r29_r331_knownclos_sttakesrc_and_fuel,
     ]
