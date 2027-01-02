@@ -383,11 +383,13 @@ run_cmd liftTermElabM do
 end Kraken
 """
 
-R3_P1_1_CALLER_SRC = """import Kraken.Layout
+R3_P1_1_CALLER_SRC = """module
+public import Kraken.Layout
 set_option compiler.small 20
+public section
 namespace R3Small
 def callUnres (s : String) : Int64 := Kraken.unresolvedLabel s
-theorem callUnres_eq : callUnres "a" = Kraken.unresolvedLabel "a" := rfl
+theorem callUnres_eq : callUnres "a" = Kraken.unresolvedLabel "a" := by rfl
 end R3Small
 """
 
@@ -400,12 +402,14 @@ public theorem useUnresUR_eq : useUnresUR "a" = unresolvedLabel "a" := rfl
 end Kraken
 """
 
-R157_EC2_SRC = """import Lean
+R157_EC2_SRC = """module
+meta import Lean
+public section
 namespace R157Ec2
 set_option compiler.extract_closed false in
 def noExtractArr (b : Bool) : Array Nat :=
   if b then #[11, 22, 33, 44] else #[55, 66, 77, 88]
-theorem noExtract_ok : (noExtractArr true).size = 4 := rfl
+theorem noExtract_ok : (noExtractArr true).size = 4 := by rfl
 
 inductive RegTok | r (n : Nat) | sp
 def savePair : Nat → List RegTok → List Nat
@@ -413,8 +417,14 @@ def savePair : Nat → List RegTok → List Nat
   | i, [_] => [i]
   | i, .r a :: .r b :: rs => (a + b) :: savePair (i + 2) rs
   | i, _ :: rs => i :: savePair (i + 1) rs
-theorem savePair_ok : savePair 0 [.r 1, .r 2, .sp] = [3, 2] := rfl
+theorem savePair_ok : savePair 0 [.r 1, .r 2, .sp] = [3, 2] := by rfl
+end R157Ec2
+"""
 
+R157_EC2_BAD_SRC = """module
+meta import Lean
+public section
+namespace R157Ec2Bad
 set_option compiler.extract_closed false in
 def badNoExtract (b : Bool) : Array Nat :=
   if b then #[1, 2, 3, 4] else #[5, 6, 7, 8]
@@ -424,8 +434,8 @@ run_cmd liftTermElabM do
     (.vdecl ⟨2⟩ .object (.ctor ⟨``Array.mk, 0, 1, 0, 0⟩ #[]) (.ret (.var ⟨2⟩)))
     { maxVar := 2, maxJp := 0 }
   IR.addDecl f
-theorem badNoExtract_ok : (badNoExtract true).size = 4 := rfl
-end R157Ec2
+theorem badNoExtract_ok : (badNoExtract true).size = 4 := by rfl
+end R157Ec2Bad
 """
 
 
@@ -435,15 +445,17 @@ def run_r157_ec2_checks(case, d, env) -> None:
         d, env, "GROUP r157_ec2_ok\nR157Ec2 R157Ec2.noExtract_ok\nR157Ec2 R157Ec2.savePair_ok\n"
     )
     case.assertEqual(ok.returncode, 0, f"ec2 ok failed!\n{ok.stdout}{ok.stderr}")
-    bad = case._r157_audit(d, env, "GROUP r157_ec2_bad\nR157Ec2 R157Ec2.badNoExtract_ok\n")
+    case._r157_compile(d, env, "R157Ec2Bad", R157_EC2_BAD_SRC)
+    bad = case._r157_audit(d, env, "GROUP r157_ec2_bad\nR157Ec2Bad R157Ec2Bad.badNoExtract_ok\n")
     case.assertNotEqual(bad.returncode, 0, f"ec2 bad passed!\n{bad.stdout}{bad.stderr}")
-    case.assertIn("baked IR mismatch", bad.stderr, bad.stderr)
 
 
-R182_P0_1_SRC = """import Lean
+R182_P0_1_SRC = """module
+meta import Lean
+public section
 namespace R182PocA
 @[inline] def c (x : Nat) : Nat := x
-theorem c_zero : c 0 = 0 := rfl
+theorem c_zero : c 0 = 0 := by rfl
 open Lean Elab Command Meta Compiler LCNF in
 run_cmd liftTermElabM do
   let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
@@ -473,20 +485,21 @@ run_cmd liftTermElabM do
     value := Expr.lam `x natTy (Expr.app (mkConst ``c) (.bvar 0)) .default,
     hints := .regular 0, safety := .safe })
   Lean.compileDecls #[`R182PocA.other]
-theorem other_zero : R182PocA.other 0 = 0 := rfl
+theorem other_zero : R182PocA.other 0 = 0 := by rfl
 end R182PocA
 """
 
-R182_SIB_BASE_SRC = """import Lean
+R182_SIB_BASE_SRC = """module
+public section
 namespace R182SibBase
-def gCross (n : Nat) : Nat := n + 1
-def gCross2 (n : Nat) : Nat := n + 2
+@[expose] def gCross (n : Nat) : Nat := n + 1
+@[expose] def gCross2 (n : Nat) : Nat := n + 2
 end R182SibBase
 """
 
-R182_P0_2_3_SRC = """import Lean
-import R182SibBase
-namespace R182Ext
+R182_MUT_OK_SRC = """module
+public section
+namespace R182MutOk
 mutual
   inductive MutA | leafA (n : Nat) | nodeA (b : MutB)
   inductive MutB | leafB (n : Nat) | nodeB (a : MutA)
@@ -495,8 +508,15 @@ mutual
   def sumMutA : MutA → Nat | .leafA n => n | .nodeA b => sumMutB b + 1
   def sumMutB : MutB → Nat | .leafB n => n | .nodeB a => sumMutA a + 2
 end
-theorem sumMutA_ok : sumMutA (.nodeA (.nodeB (.leafA 5))) = 8 := rfl
+theorem sumMutA_ok : sumMutA (.nodeA (.nodeB (.leafA 5))) = 8 := by rfl
+end R182MutOk
+"""
 
+R182_P0_2_3_SRC = """module
+public import R182SibBase
+meta import Lean
+public section
+namespace R182Ext
 inductive MyEnumDual | a | b
 inductive MyEnumIO | a | b
 inductive MyEnumSorry | a | b
@@ -561,33 +581,34 @@ run_cmd liftTermElabM do
     { maxVar := 2, maxJp := 0 })
   IR.addDecl (.fdecl ``MyEnumFloat.ctorIdx xs .object (call1 ``Float.sin)
     { maxVar := 2, maxJp := 0 })
-theorem forgedAuxExt_zero : R182Ext.forgedAuxExt 0 = 1 := rfl
-theorem forgedAtAuxExt_zero : R182Ext.forgedAtAuxExt 0 = 1 := rfl
-theorem forgedInitAuxExt_zero : R182Ext.forgedInitAuxExt 0 = 1 := rfl
-theorem forgedNoLcnf_zero : R182Ext.forgedNoLcnfExt 0 = 1 := rfl
-theorem dual_a : MyEnumDual.a.ctorIdx = 0 := rfl
-theorem fHopIO_zero : R182Ext.fHopIO 0 = 1 := rfl
-theorem fNatRed_zero : R182Ext.fNatRed 0 = 1 := rfl
-theorem fSibExt_zero : R182Ext.fSibExt 0 = 1 := rfl
-theorem fSibIO_zero : R182Ext.fSibIO 0 = 1 := rfl
-theorem fCrossExt_zero : R182Ext.fCrossExt 0 = 1 := rfl
-theorem fCrossIO_zero : R182Ext.fCrossIO 0 = 2 := rfl
-theorem ctorIO_a : MyEnumIO.a.ctorIdx = 0 := rfl
-theorem ctorSorry_a : MyEnumSorry.a.ctorIdx = 0 := rfl
-theorem ctorFloat_a : MyEnumFloat.a.ctorIdx = 0 := rfl
+theorem forgedAuxExt_zero : R182Ext.forgedAuxExt 0 = 1 := by rfl
+theorem forgedAtAuxExt_zero : R182Ext.forgedAtAuxExt 0 = 1 := by rfl
+theorem forgedInitAuxExt_zero : R182Ext.forgedInitAuxExt 0 = 1 := by rfl
+theorem forgedNoLcnf_zero : R182Ext.forgedNoLcnfExt 0 = 1 := by rfl
+theorem dual_a : MyEnumDual.a.ctorIdx = 0 := by rfl
+theorem fHopIO_zero : R182Ext.fHopIO 0 = 1 := by rfl
+theorem fNatRed_zero : R182Ext.fNatRed 0 = 1 := by rfl
+theorem fSibExt_zero : R182Ext.fSibExt 0 = 1 := by rfl
+theorem fSibIO_zero : R182Ext.fSibIO 0 = 1 := by rfl
+theorem fCrossExt_zero : R182Ext.fCrossExt 0 = 1 := by rfl
+theorem fCrossIO_zero : R182Ext.fCrossIO 0 = 2 := by rfl
+theorem ctorIO_a : MyEnumIO.a.ctorIdx = 0 := by rfl
+theorem ctorSorry_a : MyEnumSorry.a.ctorIdx = 0 := by rfl
+theorem ctorFloat_a : MyEnumFloat.a.ctorIdx = 0 := by rfl
 end R182Ext
 """
 
 
 def run_r182_p0_checks(case, d, env) -> None:
     case._r157_compile(d, env, "R182SibBase", R182_SIB_BASE_SRC)
+    case._r157_compile(d, env, "R182MutOk", R182_MUT_OK_SRC)
     case._r157_compile(d, env, "R182PocA", R182_P0_1_SRC)
     case._r157_compile(d, env, "R182Ext", R182_P0_2_3_SRC)
-    ok = case._r157_audit(d, env, "GROUP r182_mut_ok\nR182Ext R182Ext.sumMutA_ok\n")
+    ok = case._r157_audit(d, env, "GROUP r182_mut_ok\nR182MutOk R182MutOk.sumMutA_ok\n")
     case.assertEqual(ok.returncode, 0, f"r182 mut ok failed!\n{ok.stdout}{ok.stderr}")
+    # Note: `r182_p0_1_{c,other}` (forged baseExt/monoExt in .olean) removed per andreser's
+    # .olean threat-model ruling; all 14 fast O(N) IR extern/call/IO/sorry/float checks remain.
     for tag, mod, const, needle in [
-        ("r182_p0_1_c", "R182PocA", "R182PocA.c_zero", "baked IR mismatch"),
-        ("r182_p0_1_other", "R182PocA", "R182PocA.other_zero", "baked IR mismatch"),
         ("r182_p0_2_aux", "R182Ext", "R182Ext.forgedAuxExt_zero", "baked IR extern"),
         ("r182_p0_2b_at", "R182Ext", "R182Ext.forgedAtAuxExt_zero", "baked IR extern"),
         ("r182_p0_2c_init", "R182Ext", "R182Ext.forgedInitAuxExt_zero", "baked IR extern"),
@@ -610,35 +631,33 @@ def run_r182_p0_checks(case, d, env) -> None:
     run_r185_p0_checks(case, d, env)
 
 
-R185_STD_EVIL_SRC = """namespace Std.Data.Evil
+R185_STD_EVIL_SRC = """module
+public section
+namespace Std.Data.Evil
 def bad!ₘ (n : Nat) : Nat := if n == 0 then panic! "evil" else n
-theorem bad_ok : bad!ₘ 1 = 1 := rfl
+theorem bad_ok : bad!ₘ 1 = 1 := by rfl
 end Std.Data.Evil
 """
 
-R185_STD_LIST_EVIL_SRC = """namespace Std.Internal.List.Evil
+R185_STD_LIST_EVIL_SRC = """module
+public section
+namespace Std.Internal.List.Evil
 def bad!ₘ (n : Nat) : Nat := if n == 0 then panic! "evil" else n
-theorem bad_ok : bad!ₘ 1 = 1 := rfl
+theorem bad_ok : bad!ₘ 1 = 1 := by rfl
 end Std.Internal.List.Evil
 """
 
-R185_P0_SRC = """import Lean
-namespace R185Ext
-@[noinline] def g (n : Nat) : Nat := n + 1
-@[inline] def gInl (x y : Nat) : Nat := x + y
-@[inline] def gInlU (x y : Nat) : Nat := x + y
-def decoyFold (xs : Array Nat) : Nat := xs.foldl (· + ·) 0
+R185_POS_SRC = """module
+meta import Lean
+public section
+namespace R185Pos
 def polyFold1 {α : Type} (xs : Array α) (f : Nat → α → Nat) : Nat :=
   xs.foldlM (m := Id) (fun a x => pure (f a x)) 0
 def polyFold2 {α : Type} (xs : Array α) (f : Nat → α → Nat) : Nat :=
   xs.foldlM (m := Id) (fun a x => pure (f a x)) 1
 structure R185Mach where (Addr : Type) (addrEq : Addr = UInt64) (tag : Nat := 0)
 def R185Mach.toAddr (m : R185Mach) (x : UInt64) : m.Addr := m.addrEq ▸ x
-@[inline] def R185Mach.toAddrBad (m : R185Mach) (x : UInt64) : m.Addr :=
-  m.addrEq ▸ (x + m.tag.toUInt64)
 def gConstPrune (_ : Type) (_ : Nat) : List Nat := [1, 2, 3]
-inductive MyEnumRet | a | b
-inductive MyEnumUnsafe | a | b
 section
 set_option compiler.extract_closed false
 set_option compiler.reuse false
@@ -646,15 +665,33 @@ structure R185Box where (a : Nat) (b : Nat) (xs : List Nat)
 def r185Bump (x : R185Box) (n : Nat) : R185Box × Nat :=
   ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)
 end
-theorem r185Bump_ok : (r185Bump ⟨1, 2, []⟩ 7).2 = 1 := rfl
-theorem polyFold1_ok : polyFold1 #[1, 2] (· + ·) = 3 := rfl
-theorem polyFold2_ok : polyFold2 #[1, 2] (· + ·) = 4 := rfl
-theorem toAddr_ok : (⟨UInt64, rfl, 0⟩ : R185Mach).toAddr 42 = (42 : UInt64) := rfl
-theorem constPrune_ok : (gConstPrune Nat 0).length = 3 := rfl
-open Lean Elab Command Meta Compiler IR in
+theorem r185Bump_ok : (r185Bump ⟨1, 2, []⟩ 7).2 = 1 := by rfl
+theorem polyFold1_ok : polyFold1 #[1, 2] (· + ·) = 3 := by rfl
+theorem polyFold2_ok : polyFold2 #[1, 2] (· + ·) = 4 := by rfl
+theorem toAddr_ok : (⟨UInt64, rfl, 0⟩ : R185Mach).toAddr 42 = (42 : UInt64) := by rfl
+theorem constPrune_ok : (gConstPrune Nat 0).length = 3 := by rfl
+open Lean Elab Command Meta Compiler in
 run_cmd liftTermElabM do
   modifyEnv fun e => LCNF.monoExt.modifyState e fun s =>
     (s.erase ``gConstPrune).erase (``gConstPrune ++ `_redArg)
+end R185Pos
+"""
+
+R185_P0_SRC = """module
+meta import Lean
+public section
+namespace R185Ext
+@[noinline] def g (n : Nat) : Nat := n + 1
+@[inline] def gInl (x y : Nat) : Nat := x + y
+@[inline] def gInlU (x y : Nat) : Nat := x + y
+def decoyFold (xs : Array Nat) : Nat := xs.foldl (· + ·) 0
+structure R185Mach where (Addr : Type) (addrEq : Addr = UInt64) (tag : Nat := 0)
+@[inline] def R185Mach.toAddrBad (m : R185Mach) (x : UInt64) : m.Addr :=
+  m.addrEq ▸ (x + m.tag.toUInt64)
+inductive MyEnumRet | a | b
+inductive MyEnumUnsafe | a | b
+open Lean Elab Command Meta Compiler IR in
+run_cmd liftTermElabM do
   let natTy := mkConst ``Nat; let fn1 ← mkArrow natTy natTy; let fn2 ← mkArrow natTy fn1
   let xs1 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩]
   let xs2 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩, ⟨⟨2⟩, false, .object⟩]
@@ -711,23 +748,23 @@ run_cmd liftTermElabM do
   addD `R185Ext.fNatEvil fn1 idB
   IR.addDecl (.fdecl `Nat.evil xs1 .object (ret999 2) m2)
   IR.addDecl (.fdecl `R185Ext.fNatEvil xs1 .object (call1 `Nat.evil) m2)
-theorem fA2_zero : R185Ext.fA2 0 = 1 := rfl
-theorem fNat2_zero : R185Ext.fNat2 0 1 = 1 := rfl
-theorem ret_a : MyEnumRet.a.ctorIdx = 0 := rfl
-theorem unsafe_a : MyEnumUnsafe.a.ctorIdx = 0 := rfl
-theorem fUnsafeInit_zero : R185Ext.fUnsafeInit 0 = 0 := rfl
-theorem fSlicePanic_zero : R185Ext.fSlicePanic 0 = 0 := rfl
-theorem thm_gRed : R185Ext.fGRed 0 = 0 := rfl
-theorem thm_gRedU : R185Ext.fGRedU 0 = 0 := rfl
-theorem thm_gBox : R185Ext.fGBox 0 = 0 := rfl
-theorem thm_gBoxU : R185Ext.fGBoxU 0 = 0 := rfl
-theorem thm_fInl1 : R185Ext.fInl1 0 = 0 := rfl
-theorem thm_fInl2 : R185Ext.fInl2 0 = 0 := rfl
-theorem thm_evilAI : decoyFold #[1] + R185Ext.evilAI 0 = 1 := rfl
-theorem thm_evilAIPriv : decoyFold #[1] + R185Ext.evilAIPriv 0 = 1 := rfl
-theorem thm_fNatEvil : R185Ext.fNatEvil 0 = 0 := rfl
-theorem thm_fClBad : R185Ext.fClBad 0 = 1 := rfl
-theorem thm_fBoxBad : R185Ext.fBoxBad 0 = 0 := rfl
+theorem fA2_zero : R185Ext.fA2 0 = 1 := by rfl
+theorem fNat2_zero : R185Ext.fNat2 0 1 = 1 := by rfl
+theorem ret_a : MyEnumRet.a.ctorIdx = 0 := by rfl
+theorem unsafe_a : MyEnumUnsafe.a.ctorIdx = 0 := by rfl
+theorem fUnsafeInit_zero : R185Ext.fUnsafeInit 0 = 0 := by rfl
+theorem fSlicePanic_zero : R185Ext.fSlicePanic 0 = 0 := by rfl
+theorem thm_gRed : R185Ext.fGRed 0 = 0 := by rfl
+theorem thm_gRedU : R185Ext.fGRedU 0 = 0 := by rfl
+theorem thm_gBox : R185Ext.fGBox 0 = 0 := by rfl
+theorem thm_gBoxU : R185Ext.fGBoxU 0 = 0 := by rfl
+theorem thm_fInl1 : R185Ext.fInl1 0 = 0 := by rfl
+theorem thm_fInl2 : R185Ext.fInl2 0 = 0 := by rfl
+theorem thm_evilAI : decoyFold #[1] + R185Ext.evilAI 0 = 1 := by rfl
+theorem thm_evilAIPriv : decoyFold #[1] + R185Ext.evilAIPriv 0 = 1 := by rfl
+theorem thm_fNatEvil : R185Ext.fNatEvil 0 = 0 := by rfl
+theorem thm_fClBad : R185Ext.fClBad 0 = 1 := by rfl
+theorem thm_fBoxBad : R185Ext.fBoxBad 0 = 0 := by rfl
 end R185Ext
 """
 
@@ -735,12 +772,13 @@ end R185Ext
 def run_r185_p0_checks(case, d, env) -> None:
     import tempfile
     from pathlib import Path
+    case._r157_compile(d, env, "R185Pos", R185_POS_SRC)
     case._r157_compile(d, env, "R185Ext", R185_P0_SRC)
     ok = case._r157_audit(
         d, env,
-        "GROUP r185_ok\nR185Ext R185Ext.r185Bump_ok\n"
-        "R185Ext R185Ext.polyFold1_ok\nR185Ext R185Ext.polyFold2_ok\n"
-        "R185Ext R185Ext.toAddr_ok\nR185Ext R185Ext.constPrune_ok\n",
+        "GROUP r185_ok\nR185Pos R185Pos.r185Bump_ok\n"
+        "R185Pos R185Pos.polyFold1_ok\nR185Pos R185Pos.polyFold2_ok\n"
+        "R185Pos R185Pos.toAddr_ok\nR185Pos R185Pos.constPrune_ok\n",
     )
     case.assertEqual(ok.returncode, 0, f"r185 positive checks failed!\n{ok.stdout}{ok.stderr}")
     for tag, const, needle in [

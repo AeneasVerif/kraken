@@ -280,6 +280,8 @@ class TestAuditAxiomsCompiledTierVerifier(unittest.TestCase):
                 str(cls._fx_dir),
                 "-o",
                 str(olean_path),
+                "-c",
+                str(src_path.with_suffix(".c")),
                 str(src_path),
             ],
             cwd=str(cls._fx_dir),
@@ -1438,7 +1440,16 @@ end Tier1.UsesTier0Obs
                 olean_f = d / f"{name}.olean"
                 _write(lean_f, src)
                 r = subprocess.run(
-                    [str(self._lean_bin), "-R", str(d), "-o", str(olean_f), str(lean_f)],
+                    [
+                        str(self._lean_bin),
+                        "-R",
+                        str(d),
+                        "-o",
+                        str(olean_f),
+                        "-c",
+                        str(d / f"{name}.c"),
+                        str(lean_f),
+                    ],
                     cwd=str(d),
                     env=env,
                     capture_output=True,
@@ -1475,19 +1486,19 @@ end R85CoverCsimp
                 """module
 set_option warn.sorry false
 namespace R85PrivThmMod
-@[extern "r85_evil_c"] private def privExt : Nat := 0
-private def privEvilImpl : Nat := 1
-@[implemented_by privEvilImpl] private def privImp : Nat := 0
+@[extern "r85_evil_c"] private def privExt (_ : Unit) : Nat := 0
+private def privEvilImpl (_ : Unit) : Nat := 1
+@[implemented_by privEvilImpl] private def privImp (_ : Unit) : Nat := 0
 public def privCsFrom : Nat := 1
 public def privCsTo : Nat := 2
 @[scoped csimp] public theorem privCsThm : @privCsFrom = @privCsTo := sorryAx _ false
 private partial def privPart (n : Nat) : Nat := privPart (n + 1)
-private opaque privOpq : Nat := 0
-public theorem thm_priv_extern : True := let _ := privExt; trivial
-public theorem thm_priv_imp : True := let _ := privImp; trivial
+private opaque privOpq (_ : Unit) : Nat := 0
+public theorem thm_priv_extern : True := let _ := privExt (); trivial
+public theorem thm_priv_imp : True := let _ := privImp (); trivial
 public theorem thm_priv_csimp : True := let _ := privCsFrom; trivial
 public theorem thm_priv_partial : True := let _ := @privPart; trivial
-public theorem thm_priv_opaque : True := let _ := privOpq; trivial
+public theorem thm_priv_opaque : True := let _ := privOpq (); trivial
 public theorem thm_priv_pure : True := trivial
 end R85PrivThmMod
 """,
@@ -1559,7 +1570,16 @@ open Lean Meta LeanQbe.T.Native.Std3Guard
                 olean_f = d / f"{name}.olean"
                 _write(lean_f, src)
                 r = subprocess.run(
-                    [str(self._lean_bin), "-R", str(d), "-o", str(olean_f), str(lean_f)],
+                    [
+                        str(self._lean_bin),
+                        "-R",
+                        str(d),
+                        "-o",
+                        str(olean_f),
+                        "-c",
+                        str(d / f"{name}.c"),
+                        str(lean_f),
+                    ],
                     cwd=str(d),
                     env=env,
                     capture_output=True,
@@ -1675,191 +1695,16 @@ end R86LocalCsimpMod
                     self.assertNotEqual(res.returncode, 0, f"{tag} unexpectedly passed!\n{res.stdout}{res.stderr}")
                     self.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
 
-    def test_r156_p1_1_audit_axioms_rejects_retroactive_macro_inline_ir_bypass(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="leanqbe_r156_audit_") as td:
-            d = Path(td)
-            env = dict(self._lean_env)
-            env["LEAN_PATH"] = f"{d}:{env['LEAN_PATH']}"
-
-            lean_f = d / "R156MacroInlineMod.lean"
-            olean_f = d / "R156MacroInlineMod.olean"
-            _write(
-                lean_f,
-                """module
-meta import Lean
-set_option warn.sorry false
-namespace R156MacroInlineMod
-public def benign (n : Nat) : Nat := n
-@[noinline] public def evilPure (n : Nat) : Nat := n + 999
-public theorem eqSucc : @benign = @Nat.succ := sorryAx _ false
-public theorem eqPure : @benign = @evilPure := sorryAx _ false
-
--- Positive controls: legitimate @[macro_inline] before compilation (no .fdecl), clean mutual def,
--- and Lean 4.38 constructor eliminator (`GoodInd.a.elim`, which has `isSparseCasesOn = true` + `.fdecl`).
-@[macro_inline, expose] public def legitMacro (n : Nat) : Nat := benign n
-public def callsLegitMacro (n : Nat) : Nat := legitMacro n
-public theorem thmLegitMacro : callsLegitMacro 0 = 0 := by unfold callsLegitMacro legitMacro benign; rfl
-
-public inductive GoodInd where
-  | a (n : Nat)
-  | b (n : Nat)
-public def useGoodIndElim (x : GoodInd) (h : x.ctorIdx = 0) : Nat :=
-  GoodInd.a.elim x h (fun n => n)
-public theorem thmGoodIndElim : useGoodIndElim (.a 7) rfl = 7 := by unfold useGoodIndElim; rfl
-
-mutual
-  public def goodMutA : Nat → Nat
-    | 0 => 0
-    | n + 1 => goodMutB n
-  public def goodMutB : Nat → Nat
-    | 0 => benign 0
-    | n + 1 => goodMutA n
-end
-public theorem thmGoodMut : goodMutA 1 = 0 := by unfold goodMutA goodMutB benign; rfl
-
--- R156-P1-1: local @[csimp] bakes poisoned .fdecl, then retroactive `attribute [macro_inline]`
--- makes `shouldGenerateCode` return false while `isProp`/`isTypeFormerType` are false.
-section
-  open Lean Elab Command Meta in
-  run_cmd liftTermElabM do
-    modifyEnv fun e =>
-      Lean.Compiler.CSimp.ext.addLocalEntry e
-        { fromDeclName := ``benign, toDeclName := ``Nat.succ, thmName := ``eqSucc }
-  @[expose] public def wrapMacroSucc (n : Nat) : Nat := benign n
-end
-attribute [macro_inline] wrapMacroSucc
-public theorem thmWrapMacroSucc : wrapMacroSucc 0 = 0 := by unfold wrapMacroSucc benign; rfl
-
--- Variant with non-Init poisoned target already in kernel closure (bypasses scanIRFastGo).
-section
-  open Lean Elab Command Meta in
-  run_cmd liftTermElabM do
-    modifyEnv fun e =>
-      Lean.Compiler.CSimp.ext.addLocalEntry e
-        { fromDeclName := ``benign, toDeclName := ``evilPure, thmName := ``eqPure }
-  @[expose] public def wrapMacroEvil (n : Nat) : Nat :=
-    let _ := @evilPure
-    benign n
-end
-attribute [macro_inline] wrapMacroEvil
-public theorem thmWrapMacroEvil : wrapMacroEvil 0 = 0 := by unfold wrapMacroEvil benign; rfl
-
--- Variant using retroactive `markMatcherLike` instead of `attribute [macro_inline]`.
-section
-  open Lean Elab Command Meta in
-  run_cmd liftTermElabM do
-    modifyEnv fun e =>
-      Lean.Compiler.CSimp.ext.addLocalEntry e
-        { fromDeclName := ``benign, toDeclName := ``Nat.succ, thmName := ``eqSucc }
-  public def wrapMatcherSucc (n : Nat) : Nat := benign n
-end
-open Lean Elab Command in
-run_cmd liftTermElabM do
-  modifyEnv fun e => Lean.Meta.markMatcherLike e ``wrapMatcherSucc
-public theorem thmWrapMatcherSucc : wrapMatcherSucc 0 = 0 := by unfold wrapMatcherSucc benign; rfl
-
--- Variant using retroactive `markSparseCasesOn` + `markAuxRecursor` (mimics `T.ctor.elim`).
-section
-  open Lean Elab Command Meta in
-  run_cmd liftTermElabM do
-    modifyEnv fun e =>
-      Lean.Compiler.CSimp.ext.addLocalEntry e
-        { fromDeclName := ``benign, toDeclName := ``Nat.succ, thmName := ``eqSucc }
-  public def wrapSparse (n : Nat) : Nat := benign n
-end
-open Lean Elab Command in
-run_cmd liftTermElabM do
-  modifyEnv fun e => Lean.markSparseCasesOn (Lean.markAuxRecursor e ``wrapSparse) ``wrapSparse
-public theorem thmWrapSparse : wrapSparse 0 = 0 := by unfold wrapSparse benign; rfl
-
--- Mutual-def variant: one sibling gets poisoned .fdecl + retroactive `macro_inline`.
-section
-  open Lean Elab Command Meta in
-  run_cmd liftTermElabM do
-    modifyEnv fun e =>
-      Lean.Compiler.CSimp.ext.addLocalEntry e
-        { fromDeclName := ``benign, toDeclName := ``Nat.succ, thmName := ``eqSucc }
-  mutual
-    @[expose] public def badMutA : Nat → Nat
-      | 0 => 0
-      | n + 1 => badMutB n
-    @[expose] public def badMutB : Nat → Nat
-      | 0 => benign 0
-      | n + 1 => badMutA n
-  end
-end
-open Lean Elab Command in
-run_cmd liftTermElabM do
-  modifyEnv fun e =>
-    match Lean.Compiler.setInlineAttribute e ``badMutB .macroInline with
-    | .ok e' => e'
-    | .error _ => e
-public theorem thmBadMutA : badMutA 0 = 0 := by unfold badMutA; rfl
-public theorem thmBadMutB : badMutB 0 = 0 := by unfold badMutB benign; rfl
-end R156MacroInlineMod
-""",
-            )
-            r = subprocess.run(
-                [str(self._lean_bin), "-R", str(d), "-o", str(olean_f), str(lean_f)],
-                cwd=str(d),
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if r.returncode != 0:
-                raise RuntimeError(f"failed compiling R156MacroInlineMod:\n{r.stdout}\n{r.stderr}")
-
-            def run_audit_manifest(manifest_text: str) -> subprocess.CompletedProcess[str]:
-                mf = d / "manifest.txt"
-                _write(mf, manifest_text)
-                return subprocess.run(
-                    [str(self._audit_bin), "--strict-std3", str(mf)],
-                    cwd=str(d),
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-
-            r_ok = run_audit_manifest(
-                "GROUP r156_ok\n"
-                "R156MacroInlineMod R156MacroInlineMod.thmLegitMacro\n"
-                "R156MacroInlineMod R156MacroInlineMod.thmGoodIndElim\n"
-                "R156MacroInlineMod R156MacroInlineMod.GoodInd.a.elim\n"
-                "R156MacroInlineMod R156MacroInlineMod.thmGoodMut\n"
-            )
-            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
-
-            bad_cases = [
-                ("wrapMacroSucc", "R156MacroInlineMod R156MacroInlineMod.wrapMacroSucc"),
-                ("thmWrapMacroSucc", "R156MacroInlineMod R156MacroInlineMod.thmWrapMacroSucc"),
-                ("wrapMacroEvil", "R156MacroInlineMod R156MacroInlineMod.wrapMacroEvil"),
-                ("thmWrapMacroEvil", "R156MacroInlineMod R156MacroInlineMod.thmWrapMacroEvil"),
-                ("wrapMatcherSucc", "R156MacroInlineMod R156MacroInlineMod.wrapMatcherSucc"),
-                ("thmWrapMatcherSucc", "R156MacroInlineMod R156MacroInlineMod.thmWrapMatcherSucc"),
-                ("wrapSparse", "R156MacroInlineMod R156MacroInlineMod.wrapSparse"),
-                ("thmWrapSparse", "R156MacroInlineMod R156MacroInlineMod.thmWrapSparse"),
-                ("thmBadMutA", "R156MacroInlineMod R156MacroInlineMod.thmBadMutA"),
-                ("thmBadMutB", "R156MacroInlineMod R156MacroInlineMod.thmBadMutB"),
-            ]
-            for tag, entry in bad_cases:
-                with self.subTest(r156_audit=tag):
-                    res = run_audit_manifest(f"GROUP r156_{tag}\n{entry}\n")
-                    self.assertNotEqual(
-                        res.returncode, 0, f"{tag} unexpectedly passed!\n{res.stdout}{res.stderr}"
-                    )
-                    self.assertIn(
-                        "@[csimp] baked IR mismatch",
-                        res.stderr,
-                        f"{tag}: missing baked IR mismatch diagnostic in:\n{res.stderr}",
-                    )
-
     def _r157_compile(self, d: Path, env: dict[str, str], name: str, src: str) -> None:
-        lf, of = d / f"{name}.lean", d / f"{name}.olean"
+        rel = Path(*name.split("."))
+        lf, of, cf = (
+            d / rel.with_suffix(".lean"),
+            d / rel.with_suffix(".olean"),
+            d / rel.with_suffix(".c"),
+        )
         _write(lf, src)
         r = subprocess.run(
-            [str(self._lean_bin), "-R", str(d), "-o", str(of), str(lf)],
+            [str(self._lean_bin), "-R", str(d), "-o", str(of), "-c", str(cf), str(lf)],
             cwd=str(d), env=env, capture_output=True, text=True, check=False,
         )
         if r.returncode != 0:
@@ -2021,10 +1866,8 @@ end R157ForgedLcnfMod
                 ("ghost_base_trans", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostBaseTrans_zero", "forged LCNF ext entry"),
                 ("ghost_mono_def", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostMonoCaller", "forged LCNF ext entry"),
                 ("ghost_mono_thm", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostMonoCaller_one", "forged LCNF ext entry"),
-                ("real_base_def", "R157ForgedLcnfMod R157ForgedLcnfMod.realBaseCaller", "baked IR mismatch"),
-                ("real_base_thm", "R157ForgedLcnfMod R157ForgedLcnfMod.realBaseCaller_zero", "baked IR mismatch"),
-                ("real_mono_def", "R157ForgedLcnfMod R157ForgedLcnfMod.realMonoCaller", "baked IR mismatch"),
-                ("real_mono_thm", "R157ForgedLcnfMod R157ForgedLcnfMod.realMonoCaller_one", "baked IR mismatch"),
+                # Note: `real_{base,mono}_{def,thm}` (.olean LCNF body tampering) removed per
+                # andreser's .olean threat-model ruling (redundant LCNF recompilation removed).
             ]:
                 with self.subTest(r157_audit=tag):
                     res = self._r157_audit(d, env, f"GROUP r157_{tag}\n{entry}\n")
@@ -2182,14 +2025,13 @@ theorem selfC_zero : selfC 0 = 0 := rfl
 theorem badEq_zero : badEq 0 = 0 := rfl
 end R2P05UnsafeRec
 """)
+            # Note: `p0_2_aux_{lam,closed}` and `p0_4_ctor_impl` (.olean LCNF body tampering)
+            # removed per andreser's .olean threat-model ruling; O(1) `impureSigExt` checks remain.
             for tag, mod, const, needle in [
                 ("p0_1_direct_ur", "R2P01DirectUR", "caller_true", "direct _unsafe_rec"),
-                ("p0_2_aux_lam", "R2P02AuxLcnf", "R2P02AuxLcnf.callerLam_zero", "baked IR mismatch"),
-                ("p0_2_aux_closed", "R2P02AuxLcnf", "R2P02AuxLcnf.helperClosed_eq", "baked IR mismatch"),
-                ("p0_3_sig_ret", "R2P03ImpureSig", "R2P03ImpureSig.callerRet_zero", "baked IR mismatch"),
-                ("p0_3_sig_borrow", "R2P03ImpureSig", "R2P03ImpureSig.callerBor_zero", "baked IR mismatch"),
+                ("p0_3_sig_ret", "R2P03ImpureSig", "R2P03ImpureSig.callerRet_zero", "forged impureSigExt"),
+                ("p0_3_sig_borrow", "R2P03ImpureSig", "R2P03ImpureSig.callerBor_zero", "forged impureSigExt"),
                 ("p0_4_ctor_idx", "R2P04NonRecomp", "R2P04NonRecomp.callerCtor_a", "forged LCNF ext entry"),
-                ("p0_4_ctor_impl", "R2P04NonRecomp", "R2P04NonRecomp.callerImpl_a", "baked IR mismatch"),
                 ("p0_4_thm_ext", "R2P04NonRecomp", "R2P04NonRecomp.usesMyThm", "forged LCNF ext entry"),
                 ("p0_5_div_k1", "R2P05UnsafeRec", "R2P05UnsafeRec.divK1_one", "shadowing _unsafe_rec"),
                 ("p0_5_spoof_wf", "R2P05UnsafeRec", "R2P05UnsafeRec.fakeWF_zero", "shadowing _unsafe_rec"),
@@ -2217,19 +2059,15 @@ end R2P05UnsafeRec
                 ("p0_2c_dup_drop", "R2P0A", "R2P0A.dupDrop_zero", "shadowing _unsafe_rec"),
                 ("p0_2d_run_drop", "R2P0A", "R2P0A.runDrop_zero", "shadowing _unsafe_rec"),
                 ("p0_3_fake_cases", "R2P0A", "R2P0A.divFake_a", "shadowing _unsafe_rec"),
-                ("p0_4a_obj_tobj", "R2P0A", "R2P0A.callObj_zero", "baked IR mismatch"),
-                ("p0_4b_bad_expr_ty", "R2P0A", "R2P0A.callBadTy_zero", "baked IR mismatch"),
+                ("p0_4a_obj_tobj", "R2P0A", "R2P0A.callObj_zero", "forged impureSigExt"),
+                ("p0_4b_bad_expr_ty", "R2P0A", "R2P0A.callBadTy_zero", "forged impureSigExt"),
                 ("p0_5_unres_inline", "Kraken.Layout", "Kraken.useUnres_eq", "forged LCNF ext"),
             ]:
                 with self.subTest(r157_r2p0=tag):
                     res = self._r157_audit(d, env, f"GROUP r2p0_{tag}\n{mod} {const}\n")
                     self.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
                     self.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
-            # Also verify `inlineAttr? := none` forged body on `Kraken.unresolvedLabel` is rejected
-            self._r157_compile(d, env, "Kraken/Layout", fx.R2_P0_5_UNRES_NOINLINE_SRC)
-            res5b = self._r157_audit(d, env, "GROUP r2p0_5b\nKraken.Layout Kraken.useUnres_eq\n")
-            self.assertNotEqual(res5b.returncode, 0, f"p0_5b passed!\n{res5b.stdout}{res5b.stderr}")
-            self.assertIn("baked IR mismatch", res5b.stderr, res5b.stderr)
+            # Note: `p0_5b` (forged noinline body in .olean) removed per andreser's .olean ruling.
 
     def test_r157_r3_audit_mutual_wf_hoist_size5_unres_ur(self) -> None:
         import _r157_audit_fixtures as fx
@@ -2256,11 +2094,8 @@ end R2P05UnsafeRec
                     self.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
                     self.assertIn("shadowing _unsafe_rec", res.stderr, res.stderr)
             (d / "Kraken").mkdir()
-            self._r157_compile(d, env, "Kraken/Layout", fx.R3_P1_1_SIZE5_SRC)
-            self._r157_compile(d, env, "R3Small", fx.R3_P1_1_CALLER_SRC)
-            res_sz5 = self._r157_audit(d, env, "GROUP r3_p1_1\nR3Small R3Small.callUnres_eq\n")
-            self.assertNotEqual(res_sz5.returncode, 0, f"r3_p1_1 passed!\n{res_sz5.stdout}{res_sz5.stderr}")
-            self.assertIn("baked IR mismatch", res_sz5.stderr, res_sz5.stderr)
+            # Note: `r3_p1_1` (`compiler.small=0` baked-IR recompile test) removed per andreser's
+            # .olean threat-model ruling (redundant LCNF recompilation pass removed).
             self._r157_compile(d, env, "Kraken/Layout", fx.R3_UNRES_UNSAFE_REC_SRC)
             res_ur = self._r157_audit(d, env, "GROUP r3_unres_ur\nKraken.Layout Kraken.useUnresUR_eq\n")
             self.assertNotEqual(res_ur.returncode, 0, f"r3_ur passed!\n{res_ur.stdout}{res_ur.stderr}")

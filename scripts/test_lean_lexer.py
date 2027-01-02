@@ -1525,6 +1525,7 @@ class TestNativeStaticGuard(unittest.TestCase):
             "LeanQbe/T/R92P19PersistExt.lean": "module\ndef f := PersistentEnvExtension.addEntry ext\n",
             "LeanQbe/T/R92P19IrAddDecl.lean": "module\ndef f := Lean.IR.addDecl d\n",
             "LeanQbe/T/R92P19DeclMapExt.lean": "module\ndef f := declMapExt\n",
+            "LeanQbe/T/R270DeclMapGetState.lean": "module\ndef f e := IR.declMapExt.getState e\n",
             "LeanQbe/T/R92P19KvMap.lean": "module\ndef f := KVMap.setBool m k true\n",
             "LeanQbe/T/R92P19OptsSetBool.lean": "module\ndef f := Options.setBool o k true\n",
             "LeanQbe/T/R92P19DynSetBool.lean": (
@@ -1619,6 +1620,69 @@ class TestNativeStaticGuard(unittest.TestCase):
                 res = self._run_native_static({**base_tcb, rel: r103_cases[rel]})
                 self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
                 self.assertIn("forbidden token", res.stderr, res.stdout + res.stderr)
+
+    def test_r270_declmap_getstate_readonly_allowlist(self) -> None:
+        """Audit R270-P0-1a: readonly `IR.declMapExt.getState` allowed only in TCB files."""
+        allow_rel = "LeanQbe/T/Native/Std3GuardElab.lean"
+        ok_ln = "def f e := Lean.IR.declMapExt.getState e"
+        self.assertTrue(lx.is_allowed_banned_line(allow_rel, ok_ln))
+        self.assertFalse(lx.is_allowed_banned_line("LeanQbe/T/Other.lean", ok_ln))
+        for bad_ln in (
+            "def f e := Lean.IR.declMapExt.setState e {}",
+            "def f e := Lean.IR.declMapExt.modifyState e id",
+            "def f e := Lean.IR.declMapExt.addEntry e d",
+        ):
+            self.assertFalse(lx.is_allowed_banned_line(allow_rel, bad_ln), bad_ln)
+
+    def test_r291_r293_emitc_lcnf_ext_bans(self) -> None:
+        """R291-R293: LCNF/EmitC compiler EnvExtension mutators banned repo-wide."""
+        evil_lines = (
+            "run_meta modifyEnv fun e => addSimpleGroundDecl e `x (.string \"EVIL\")",
+            "def f e := simpleGroundDeclExt.getState e",
+            "def f := SimpleGroundArg.rawReference \"evil\"",
+            "run_meta modifyEnv fun e => saveImpureDeclCore e d",
+            "run_meta modifyEnv fun e => impureExt.modifyState e id",
+            "run_meta modifyEnv fun e => declOrderExt.modifyState e id",
+            "run_meta modifyEnv fun e => closedTermCacheExt.setState e {}",
+            "run_meta modifyEnv fun e => LCNF.baseExt.modifyState e id",
+            "run_meta modifyEnv fun e => EnvExtension.setState ext e {}",
+            "def f := setDecl e d",
+            "run_meta modifyEnv fun e => Lean.markMeta e `f.spec_0",
+            "def f e := Lean.metaExt.getState e",
+            "run_meta modifyEnv fun e => cacheClosedTermName e x `c",
+            "run_meta modifyEnv fun e => recordFinalImpureDecl e `c",
+            "def f d := Decl.saveImpure d",
+            "def f := cacheSpec k n",
+            "run_meta modifyEnv fun e => setDeclPublic e `c",
+            "run_meta modifyEnv fun e => postponedCompileDeclsExt.modifyState e id",
+            "run_meta resumeCompilation `f {}",
+            "def f := builtinPassManager.impurePasses",
+            "def f e := passManagerExt.getState e",
+            "def f := Decl.save d",
+            "def f := IR.compile #[d]",
+            "def f := getLocalImpureDecl? `x",
+            "run_meta modifyEnv (addFunctionSummary · `f .bot)",
+            "def f e := functionSummariesExt.getState e",
+            "run_meta modifyEnv (setDeclTransparent · .base `f)",
+            "def f e := baseTransparentDeclsExt.getState e",
+            "def f e := monoTransparentDeclsExt.getState e",
+            "def f e := impureTransparentDeclsExt.getState e",
+        )
+        for ln in evil_lines:
+            self.assertRegex(ln, lx.REPO_P03_PRE_RE, ln)
+            self.assertTrue(lx.audit_lean_source("LeanQbe/T/Evil.lean", ln)["banned_hits"], ln)
+            self.assertFalse(lx.is_allowed_banned_line("LeanQbe/T/Evil.lean", ln), ln)
+        # TCB files still forbid write helpers & raw simpleGroundDeclExt access.
+        for bad_tcb in (
+            "run_meta modifyEnv fun e => addSimpleGroundDecl e `x (.string \"EVIL\")",
+            "run_meta modifyEnv fun e => saveImpureDeclCore e d",
+            "def f e := simpleGroundDeclExt.getState e",
+            "run_meta modifyEnv (addFunctionSummary · `f .bot)",
+            "run_meta modifyEnv (setDeclTransparent · .base `f)",
+        ):
+            self.assertFalse(
+                lx.is_allowed_banned_line("LeanQbe/T/Native/Std3GuardElab.lean", bad_tcb), bad_tcb
+            )
 
 
 if __name__ == "__main__":

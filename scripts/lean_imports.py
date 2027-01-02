@@ -48,6 +48,13 @@ try:
         PROG_OVERRIDE_RE_S,
         PROOF_SHARD_PREFIXES,
         SEC_OPEN_RE,
+        DECL_MAP_EXT_READONLY_FILES,
+        DYNAMIC_SET_BOOL_TEST_ALLOWLIST,
+        LCNF_EXT_TCB_FILES,
+        LCNF_EXT_TCB_TOKENS,
+        LCNF_JIT_CEC_AUDIT_FILES,
+        LCNF_JIT_CEC_AUDIT_TOKENS,
+        LCNF_SNAP_RESTORE_FILES,
         SKIP_KERNEL_TC_READONLY_FILES,
         SORRY_AX_NEGATIVE_TEST_ALLOWLIST,
         THM_DECL_RE,
@@ -137,6 +144,13 @@ except ImportError:
         PROG_OVERRIDE_RE_S,
         PROOF_SHARD_PREFIXES,
         SEC_OPEN_RE,
+        DECL_MAP_EXT_READONLY_FILES,
+        DYNAMIC_SET_BOOL_TEST_ALLOWLIST,
+        LCNF_EXT_TCB_FILES,
+        LCNF_EXT_TCB_TOKENS,
+        LCNF_JIT_CEC_AUDIT_FILES,
+        LCNF_JIT_CEC_AUDIT_TOKENS,
+        LCNF_SNAP_RESTORE_FILES,
         SKIP_KERNEL_TC_READONLY_FILES,
         SORRY_AX_NEGATIVE_TEST_ALLOWLIST,
         THM_DECL_RE,
@@ -619,6 +633,9 @@ def is_standalone_non_lake_path(rel: Path | str) -> bool:
     if p.parts[0] == "scripts" and p.as_posix() not in (
         "scripts/AuditAxioms.lean",
         "scripts/AuditAxiomsIR.lean",
+        "scripts/AuditAxiomsC.lean",
+        "scripts/AuditAxiomsCEmit.lean",
+        "scripts/AuditAxiomsCInit.lean",
     ):
         return True
     return False
@@ -819,77 +836,21 @@ def lake_trace_rdeps(
     return sorted(rebuilt)
 
 
+from _lean_git_diff import classify_git_edit_kind_with, classify_git_edit_kinds_with
+
+
 def classify_git_edit_kind(root: Path, rel_str: str, base: str | None) -> str:
-    """Classify a workspace `.lean` file against `base` as `'proof'` or `'olean'`."""
-    if not base:
-        return "olean"
-    base_ref = base
-    if run_git(root, "rev-parse", "--verify", f"{base}^{{commit}}").returncode != 0:
-        return "olean"
-    mb = run_git(root, "merge-base", base, "HEAD")
-    if mb.returncode == 0 and mb.stdout.strip():
-        base_ref = mb.stdout.strip()
-    old = run_git(root, "show", f"{base_ref}:{rel_str}")
-    if old.returncode != 0:
-        return "olean"
-    p = root / rel_str
-    if not p.is_file():
-        return "olean"
-    return classify_lean_diff_edit_kind(old.stdout, p.read_text(encoding="utf-8"))
+    return classify_git_edit_kind_with(
+        root, rel_str, base, run_git, classify_lean_diff_edit_kind
+    )
 
 
 def classify_git_edit_kinds(
     root: Path, rel_strs: Sequence[str], base: str | None
 ) -> dict[str, str]:
-    """Batch-classify workspace `.lean` files against `base` as `'proof'` or `'olean'`."""
-    rels = list(rel_strs)
-    out: dict[str, str] = {r: "olean" for r in rels}
-    if not rels or not base:
-        return out
-    if run_git(root, "rev-parse", "--verify", f"{base}^{{commit}}").returncode != 0:
-        return out
-    base_ref = base
-    mb = run_git(root, "merge-base", base, "HEAD")
-    if mb.returncode == 0 and mb.stdout.strip():
-        base_ref = mb.stdout.strip()
-    payload = ("\n".join(f"{base_ref}:{r}" for r in rels) + "\n").encode("utf-8")
-    proc = subprocess.run(
-        ["git", "-C", str(root), "cat-file", "--batch"],
-        input=payload,
-        capture_output=True,
-        check=False,
+    return classify_git_edit_kinds_with(
+        root, rel_strs, base, run_git, classify_lean_diff_edit_kind
     )
-    if proc.returncode != 0:
-        return out
-    raw = proc.stdout
-    pos = 0
-    for rel in rels:
-        nl = raw.find(b"\n", pos)
-        if nl == -1:
-            break
-        hdr = raw[pos:nl]
-        pos = nl + 1
-        if hdr.endswith(b" missing") or hdr.endswith(b" ambiguous"):
-            continue
-        parts = hdr.rsplit(b" ", 2)
-        if len(parts) != 3:
-            break
-        obj_type, size_b = parts[1], parts[2]
-        try:
-            size = int(size_b)
-        except ValueError:
-            break
-        body = raw[pos : pos + size]
-        pos += size + 1
-        if obj_type != b"blob":
-            continue
-        p = root / rel
-        if not p.is_file():
-            continue
-        out[rel] = classify_lean_diff_edit_kind(
-            body.decode("utf-8", errors="replace"), p.read_text(encoding="utf-8")
-        )
-    return out
 
 
 def _scan_import_all_one(args: tuple[str, str]) -> list[tuple[str, ImportStmt]]:
@@ -1250,6 +1211,20 @@ def _scan_cache_version() -> str:
         h.update(f"sorryax:{rel}\0".encode("utf-8"))
     for rel in sorted(SKIP_KERNEL_TC_READONLY_FILES):
         h.update(f"skiptc_ro:{rel}\0".encode("utf-8"))
+    for rel in sorted(DECL_MAP_EXT_READONLY_FILES):
+        h.update(f"declmap_ro:{rel}\0".encode("utf-8"))
+    for rel in sorted(DYNAMIC_SET_BOOL_TEST_ALLOWLIST):
+        h.update(f"setbool:{rel}\0".encode("utf-8"))
+    for rel in sorted(LCNF_EXT_TCB_FILES):
+        h.update(f"lcnf_tcb_f:{rel}\0".encode("utf-8"))
+    for tok in sorted(LCNF_EXT_TCB_TOKENS):
+        h.update(f"lcnf_tcb_t:{tok}\0".encode("utf-8"))
+    for rel in sorted(LCNF_JIT_CEC_AUDIT_FILES):
+        h.update(f"lcnf_jit_f:{rel}\0".encode("utf-8"))
+    for tok in sorted(LCNF_JIT_CEC_AUDIT_TOKENS):
+        h.update(f"lcnf_jit_t:{tok}\0".encode("utf-8"))
+    for rel in sorted(LCNF_SNAP_RESTORE_FILES):
+        h.update(f"lcnf_snap:{rel}\0".encode("utf-8"))
     for rel, toks in sorted(BANNED_TOKEN_ALLOWLIST.items()):
         h.update(f"tok:{rel}:{','.join(sorted(toks))}\0".encode("utf-8"))
     return h.hexdigest()[:16]
@@ -1393,12 +1368,18 @@ def scan_forbidden_tokens_with_count(
         for rel_str in sorted_rels:
             sha = blob_by_rel.get(rel_str)
             if sha is not None and rel_str not in dirty_or_untracked:
+                rel_n = rel_str.lstrip("./")
                 is_allowlisted = (
-                    rel_str.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
-                    or rel_str.lstrip("./") in EXTERN_C_INLINE_FFI_ALLOWLIST
-                    or rel_str.lstrip("./") in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
-                    or rel_str.lstrip("./") in SKIP_KERNEL_TC_READONLY_FILES
-                    or rel_str.lstrip("./") in BANNED_TOKEN_ALLOWLIST
+                    rel_n in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
+                    or rel_n in EXTERN_C_INLINE_FFI_ALLOWLIST
+                    or rel_n in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
+                    or rel_n in SKIP_KERNEL_TC_READONLY_FILES
+                    or rel_n in DECL_MAP_EXT_READONLY_FILES
+                    or rel_n in DYNAMIC_SET_BOOL_TEST_ALLOWLIST
+                    or rel_n in LCNF_EXT_TCB_FILES
+                    or rel_n in LCNF_JIT_CEC_AUDIT_FILES
+                    or rel_n in LCNF_SNAP_RESTORE_FILES
+                    or rel_n in BANNED_TOKEN_ALLOWLIST
                 )
                 ckey = f"{sha}:{rel_str}" if is_allowlisted else sha
                 if ckey in clean_keys and os.path.isfile(os.path.join(root_str, rel_str)):

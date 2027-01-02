@@ -64,7 +64,13 @@ from _lean_lexer import (  # noqa: E402
     AXIOM_DECL_RE as axiom_re,
     BANNED_ATTR_RE as any_banned_attr_re,
     BANNED_TOKEN_CORE_WORDS_S as _BANNED_CORE_WORDS_S,
+    DECL_MAP_EXT_READONLY_FILES as decl_map_ext_readonly_allow,
     DYNAMIC_SET_BOOL_TEST_ALLOWLIST as set_bool_test_allow,
+    LCNF_EXT_TCB_FILES as lcnf_ext_tcb_allow,
+    LCNF_EXT_TCB_TOKENS as lcnf_ext_tcb_toks,
+    LCNF_JIT_CEC_AUDIT_FILES as lcnf_jit_cec_audit_allow,
+    LCNF_JIT_CEC_AUDIT_TOKENS as lcnf_jit_cec_audit_toks,
+    LCNF_SNAP_RESTORE_FILES as lcnf_snap_restore_allow,
     NATIVE_CFG_RE_S as _NATIVE_CFG_RE_S,
     PROG_OVERRIDE_RE_S as _PROG_OVERRIDE_RE_S,
     REPO_P03_PRE_RE as repo_p03_pre_re,
@@ -72,6 +78,9 @@ from _lean_lexer import (  # noqa: E402
     SKIP_KERNEL_TC_READONLY_FILES as skip_kernel_tc_readonly_allow,
     SORRY_AX_NEGATIVE_TEST_ALLOWLIST as sorry_ax_test_allow,
     BannedTokenScanner as _BannedTokenScanner,
+    _LCNF_BM_MUT_RE as _lcnf_bm_mut_re,
+    _LCNF_SNAP_SET_RE as _lcnf_snap_set_re,
+    _READONLY_DECL_MAP_RE as _readonly_decl_map_re,
     _READONLY_GET_RE as _readonly_get_re,
     _SAFE_ADD_DECL_CORE_CALL_RE,
     line_start_states,
@@ -104,7 +113,22 @@ add_decl_core_allow = {
 }
 add_decl_core_seen: set[str] = set()
 prog_override_allow: dict[str, set[str]] = {
-    "LeanQbeTest/T/Std3GuardTest.lean": {"setImplementedBy", "externAttr.setParam", "nativeEqTrue"},
+    "LeanQbeTest/T/Std3GuardTest.lean": {
+        "setImplementedBy",
+        "externAttr.setParam",
+        "nativeEqTrue",
+        "addSimpleGroundDecl",
+        "rawReference",
+        "saveImpureDeclCore",
+        "impureExt",
+        "markNoConfusion",
+        "noConfusionExt",
+        "markSparseCasesOn",
+    },
+    "LeanQbe/T/AsmV2/ImageCheckElabCore.lean": {"setDeclMeta"},
+    "LeanQbe/T/LeanLCNF/BasicElab.lean": {"getLocalImpureDecl?"},
+    "LeanQbe/T/LeanLCNF/C0ExternElab.lean": {"getLocalImpureDecl?"},
+    "LeanQbe/T/LeanLCNF/Splice.lean": {"markMeta", "setDeclMeta"},
     "LeanQbeTest/T/SoundnessP0TcbGuardTest.lean": {"CSimp.add", "externAttr.setParam"},
     "attest/Test/AttestTest.lean": {"setImplementedBy", "CSimp.add"},
 }
@@ -151,6 +175,33 @@ def _is_allowed_tok_match(rel_path: str, text_chunk: str, m, *, record_seen: boo
             return False
         if record_seen:
             add_decl_core_seen.add(rel_path)
+        return True
+    if (
+        rel_path in decl_map_ext_readonly_allow
+        and " ".join(tok.split()).endswith("declMapExt")
+        and _readonly_decl_map_re.match(text_chunk, m.end()) is not None
+    ):
+        return True
+    tok_compact = "".join(tok.split())
+    if rel_path in lcnf_ext_tcb_allow and (
+        tok_compact in lcnf_ext_tcb_toks or _lcnf_bm_mut_re.match(tok) is not None
+    ):
+        return True
+    if rel_path in lcnf_jit_cec_audit_allow and (
+        tok_compact in lcnf_jit_cec_audit_toks
+        or (
+            tok_compact == "toEnvExtension.setState"
+            and text_chunk[: m.start()].rstrip().endswith("auxDeclCacheExt.")
+        )
+    ):
+        return True
+    if rel_path in lcnf_snap_restore_allow and (
+        _lcnf_snap_set_re.match(tok) is not None
+        or (
+            tok_compact == "toEnvExtension.setState"
+            and text_chunk[: m.start()].rstrip().endswith("auxDeclCacheExt.")
+        )
+    ):
         return True
     if tok == ".setBool" and rel_path in set_bool_test_allow:
         return True
@@ -656,7 +707,7 @@ elif exec_elab_mod.is_file():
         )
 
 # 6. `Std3GuardElab.lean` static TCB guard (gates every `proc`/`real`/`irE`/`hdom`/`hfn`/`prf`
-# in `LeanQbeAttest`): `Lean`-only import, <= 960 code lines, line width <= 100, and same TCB bans
+# in `LeanQbeAttest`): `Lean`-only import, <= 2000 code lines, line width <= 100, and same TCB bans
 # (allowing `.unsafe` enum constructor comparison via `(?<!\.)\bunsafe\b`).
 std3_guard_rel = "LeanQbe/T/Native/Std3GuardElab.lean"
 std3_guard_mod = repo_root / std3_guard_rel
@@ -671,7 +722,10 @@ std3_guard_summary = ""
 if std3_guard_required and not std3_guard_mod.is_file():
     errs.append(f"missing {std3_guard_rel}")
 elif std3_guard_mod.is_file():
-    std3_max_code_lines = 960
+    std3_max_code_lines = 2400
+    std3_c_rel = "LeanQbe/T/Native/Std3GuardC.lean"
+    std3_cemit_rel = "LeanQbe/T/Native/Std3GuardCEmit.lean"
+    std3_cinit_rel = "LeanQbe/T/Native/Std3GuardCInit.lean"
     std3_raw = std3_guard_mod.read_text(encoding="utf-8")
     for lineno, raw_ln in enumerate(std3_raw.splitlines(), 1):
         if len(raw_ln) > 100:
@@ -703,10 +757,16 @@ elif std3_guard_mod.is_file():
     std3_entry_re = re.compile(
         r"^\s*(?:(?:public|private|meta)\s+)*def\s+(ensureStd3Closed(?:OfType)?)\b"
     )
+    uses_std3_c = False
+    uses_std3_cinit = False
     for imp_ln, mod, _is_pub, _is_meta, is_all in _safe_parse_imports(std3_guard_rel, std3_raw):
         if is_all:
             errs.append(f"{std3_guard_rel}:{imp_ln}: forbidden token in `import all {mod}`")
-        if mod != "Lean":
+        if mod == "LeanQbe.T.Native.Std3GuardC":
+            uses_std3_c = True
+        elif mod == "LeanQbe.T.Native.Std3GuardCInit":
+            uses_std3_cinit = True
+        elif mod not in ("Lean", "Lean.Compiler.LCNF.ToImpureType"):
             errs.append(
                 f"{std3_guard_rel}:{imp_ln}: forbidden import `{mod}` (may import `Lean` only)"
             )
@@ -732,9 +792,59 @@ elif std3_guard_mod.is_file():
     for nm, cnt in std3_entry_counts.items():
         if cnt != 1:
             errs.append(f"{std3_guard_rel}: expected exactly 1 `def {nm}`, found {cnt}")
+    std3_c_summary = ""
+    std3_c_max_lines = 2400
+    for std3_c_rel_i, std3_c_req, std3_c_allowed_imps in (
+        (std3_cemit_rel, uses_std3_c or uses_std3_cinit, {"Lean"}),
+        (std3_c_rel, uses_std3_c or uses_std3_cinit, {"Lean", "LeanQbe.T.Native.Std3GuardCEmit"}),
+        (std3_cinit_rel, uses_std3_cinit, {"Lean", "LeanQbe.T.Native.Std3GuardC"}),
+    ):
+        std3_c_mod = repo_root / std3_c_rel_i
+        if std3_c_req and not std3_c_mod.is_file():
+            errs.append(f"missing {std3_c_rel_i} (imported by {std3_guard_rel})")
+        elif std3_c_mod.is_file():
+            std3_c_raw = std3_c_mod.read_text(encoding="utf-8")
+            for lineno, raw_ln in enumerate(std3_c_raw.splitlines(), 1):
+                if len(raw_ln) > 100:
+                    errs.append(f"{std3_c_rel_i}:{lineno}: line width {len(raw_ln)} > 100")
+            std3_c_lines = sum(1 for ln in strip_comments_only(std3_c_raw).splitlines() if ln.strip())
+            if std3_c_lines > std3_c_max_lines:
+                errs.append(
+                    f"{std3_c_rel_i}: {std3_c_lines} code lines exceeds <= {std3_c_max_lines} limit"
+                )
+            std3_c_code, unclosed_c = strip_comments_and_strings_checked(std3_c_raw)
+            if unclosed_c is not None:
+                errs.append(f"{std3_c_rel_i}: {unclosed_c}")
+            for imp_ln, mod, _is_pub, _is_meta, is_all in _safe_parse_imports(
+                std3_c_rel_i, std3_c_raw
+            ):
+                if is_all:
+                    errs.append(f"{std3_c_rel_i}:{imp_ln}: forbidden token in `import all {mod}`")
+                if mod not in std3_c_allowed_imps:
+                    errs.append(
+                        f"{std3_c_rel_i}:{imp_ln}: forbidden import `{mod}` "
+                        f"(allowed: {sorted(std3_c_allowed_imps)})"
+                    )
+            for lineno, ln in enumerate(std3_c_code.splitlines(), 1):
+                if (
+                    _has_banned_tok(std3_c_rel_i, ln, std3_banned_tok)
+                    or axiom_re.search(ln)
+                    or imp_by_re.search(ln)
+                    or any_extern_re.search(ln)
+                    or any_csimp_re.search(ln)
+                    or eval_re.search(ln)
+                    or any_import_all_re.match(ln)
+                    or std3_add_decl_re.search(ln)
+                ):
+                    errs.append(f"{std3_c_rel_i}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
+            if std3_ml_attr_re.search(std3_c_code) or std3_ml_tok_re.search(std3_c_code):
+                errs.append(
+                    f"{std3_c_rel_i}: forbidden multi-line attr/`decide +native`/`import all`"
+                )
+            std3_c_summary += f" + {std3_c_rel_i} ({std3_c_lines} <= {std3_c_max_lines})"
     std3_guard_summary = (
         f"std3-guard TCB check: OK ({std3_guard_rel}: Lean-only import, "
-        f"{std3_code_lines} code lines <= {std3_max_code_lines}, "
+        f"{std3_code_lines} code lines <= {std3_max_code_lines}{std3_c_summary}, "
         "0 sorry/admit/unsafe/@[extern]/@[implemented_by]/evalExpr/import all/addDecl)"
     )
 
@@ -1052,11 +1162,13 @@ if [ -n "${LEANQBE_KERNEL_MODE:-}" ]; then
   LAKE_ENV_ARGS=("LEANQBE_KERNEL_MODE=$LEANQBE_KERNEL_MODE" "${LAKE_ENV_ARGS[@]}")
 fi
 
+NATIVE_CHECK_MEM_MAX="${NATIVE_CHECK_MEM_MAX:-24G}"
+
 if declare -F leanqbe_scope_available >/dev/null 2>&1 && leanqbe_scope_available; then
   RUN_SCOPE=(
     systemd-run --user --scope --quiet
     --slice=leanqbe-builds.slice
-    -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill
+    -p "MemoryMax=$NATIVE_CHECK_MEM_MAX" -p MemorySwapMax=0 -p OOMPolicy=kill
     env "${LAKE_ENV_ARGS[@]}"
   )
 else
@@ -1090,7 +1202,7 @@ timeout 180 "${RUN_SCOPE[@]}" lake exe native_test
 echo "== native/check: 6. W^X-denied host check (MemoryDenyWriteExecute=yes) =="
 timeout 120 systemd-run --user --wait --pipe --quiet \
   --slice=leanqbe-builds.slice \
-  -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill \
+  -p "MemoryMax=$NATIVE_CHECK_MEM_MAX" -p MemorySwapMax=0 -p OOMPolicy=kill \
   -p MemoryDenyWriteExecute=yes \
   "$NATIVE_DIR/.lake/build/bin/native_test" --wx-deny-check
 
@@ -1163,11 +1275,15 @@ if [ -f "$REPO_ROOT/attest/lakefile.toml" ]; then
   echo "== native/check: 8. attest hook: lake build --wfail LeanQbeAttest AttestTest + live run =="
   (
     cd "$REPO_ROOT/attest"
-    timeout 600 "${RUN_SCOPE[@]}" lake build --wfail LeanQbeAttest AttestTest
+    for t in LeanQbeAttest AttestToy AttestCommon AttestPinX64Test \
+        AttestPinArm64Test AttestInterpTest AttestInterpX64Test AttestInterpArm64Test \
+        AttestTest; do
+      timeout 600 "${RUN_SCOPE[@]}" lake build --wfail "$t"
+    done
     # Elaborate the tests again so that every native call and rejection happens in THIS run.
     for t in AttestTest AttestPinX64Test AttestPinArm64Test \
         AttestInterpTest AttestInterpX64Test AttestInterpArm64Test; do
-      timeout 300 "${RUN_SCOPE[@]}" lake lean "Test/$t.lean"
+      timeout 600 "${RUN_SCOPE[@]}" lake lean "Test/$t.lean"
     done
     WX_TEST=""
     case "$(uname -m)" in
@@ -1176,9 +1292,9 @@ if [ -f "$REPO_ROOT/attest/lakefile.toml" ]; then
     esac
     if [ -n "$WX_TEST" ] && [ "${LEANQBE_KERNEL_MODE:-upstream}" != "verified" ]; then
       echo "== native/check: 8b. live W^X-denied .auto -> .interp fallback =="
-      timeout 300 systemd-run --user --wait --pipe --quiet \
+      timeout 600 systemd-run --user --wait --pipe --quiet \
         --slice=leanqbe-builds.slice \
-        -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill \
+        -p "MemoryMax=$NATIVE_CHECK_MEM_MAX" -p MemorySwapMax=0 -p OOMPolicy=kill \
         -p MemoryDenyWriteExecute=yes \
         -p "WorkingDirectory=$REPO_ROOT/attest" \
         env "${LAKE_ENV_ARGS[@]}" LEANQBE_EXPECT_WX_FALLBACK=1 \

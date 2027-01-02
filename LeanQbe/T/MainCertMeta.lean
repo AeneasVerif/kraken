@@ -26,7 +26,7 @@ open Lean Elab Command Meta
 
 /-! ## 1. Shared Compact IR/Expr & List Helpers -/
 
-@[noinline] private partial def foldStrName (base : Name) : List String → Name
+@[noinline] private def foldStrName (base : Name) : List String → Name
   | [] => base
   | s :: ss => foldStrName (Name.str base s) ss
 
