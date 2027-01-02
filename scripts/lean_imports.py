@@ -836,10 +836,8 @@ def lake_trace_rdeps(
     return sorted(rebuilt)
 
 
-from _lean_git_diff import classify_git_edit_kind_with, classify_git_edit_kinds_with
-
-
 def classify_git_edit_kind(root: Path, rel_str: str, base: str | None) -> str:
+    from _lean_git_diff import classify_git_edit_kind_with
     return classify_git_edit_kind_with(
         root, rel_str, base, run_git, classify_lean_diff_edit_kind
     )
@@ -848,6 +846,7 @@ def classify_git_edit_kind(root: Path, rel_str: str, base: str | None) -> str:
 def classify_git_edit_kinds(
     root: Path, rel_strs: Sequence[str], base: str | None
 ) -> dict[str, str]:
+    from _lean_git_diff import classify_git_edit_kinds_with
     return classify_git_edit_kinds_with(
         root, rel_strs, base, run_git, classify_lean_diff_edit_kind
     )
