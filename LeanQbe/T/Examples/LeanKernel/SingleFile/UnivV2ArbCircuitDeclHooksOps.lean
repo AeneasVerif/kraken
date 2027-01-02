@@ -35,9 +35,8 @@ Provides:
 1. `akf_psetInsert_defEq_ok`: arbitrary-capacity (rehash + insert) sound `.defEq` pset insert.
 2. `AkfTcInv` runtime/state primitives: `akf_setErr_ok`, `akf_scopedEnter_ok`, `akf_recExit_ok`,
    `akf_tcErrCode_ok`, `akf_ensureErr_ok`, `akf_failOom_ok`, `akf_fail_ok`, `akf_inc_ok`,
-     `akf_dec_ok`,
-   `akf_decObj_ok`, `kf_dec1_ok`, `kf_dec1N_ok`, `akf_clean_ok`, `akf_adoptErrNe0_zero`,
-   `akf_adoptErrNe0_nz`.
+   `akf_dec_ok`, `akf_decObj_ok`, `akf_clean_ok`, `akf_adoptErrNe0_zero`,
+   `akf_adoptErrNe0_nz` (reusing `kf_dec1N_ok` from `UnivV2LiveKissatFileOps`).
 3. `AkfTcInv` expr/level/vec primitives: `akf_litType_ok`, `akf_inst1_ok`,
    `akf_instRev_ok`, `akf_instLParams_ok`, `akf_u64VecAlloc_ok`, `akf_u64VecFill_exact_ok`,
    `akf_u64VecFree_ok`, `akf_exprEqv_ok`, `akf_normZero_ok`.
@@ -127,7 +126,7 @@ open UnivV2Tc4Part2PolyInst (v2Tc4_sfCanonΓL1_has_expr_inst_lparams_pin)
 open UnivV2LiveKissatHitDefEqBase
 open UnivV2LiveKissatHitDefEqOps
 open UnivV2LiveKissatFileCache
-open UnivV2LiveKissatFileOps (kfLitTyExpr kf_dec1_ok kf_dec1N_ok)
+open UnivV2LiveKissatFileOps (kfLitTyExpr kf_dec1N_ok)
 open UnivV2ArbCircuitDeclHooksBase
 open UnivV2ArbCircuitDeclHooksCache
 open scoped LeanQbe.T.FC

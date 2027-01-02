@@ -36,15 +36,15 @@ meta import LeanQbe.T.Native.Std3Guard
    carrying `AllocFramedIn A mCtxOps ∧ LkExtFramed A (Eq mCtxOps)` (matching live `c0_mheap_malloc`
    allocations `ctxRaw` + `opsRaw` inside `lk_sf_v2_check_decl_hooks`) AND `AkfCacheInv`.
 2. **All `5` real compiled `sfV2AdTcEnv` live Kissat adapters over `AkfCtxPreInv`** directly
-   wrapping MR 220's `akf_tcCheck_thmType_ok`, `akf_tcEnsureSort_prop_ok`,
-     `akf_tcIsProp_thmType_ok`,
+   wrapping MR 228's `UnivV2ArbCircuitDeclHooksTcApps` / `UnivV2ArbCircuitDeclHooksCall5` theorems
+   `akf_tcCheck_thmType_ok`, `akf_tcEnsureSort_prop_ok`, `akf_tcIsProp_thmType_ok`,
    `akf_tcCheck_thmVal_ok`, and `akf_tcIsDefEq_valTy_thmType_liveHit_ok` (REAL LIVE Kissat Mode-V
    `bv_solve_bytes_buf` HIT at unrestricted `kf = 128`, ZERO `hToCic`, ZERO `hHitToDyn`,
    ZERO `hPrfTy`, ZERO `TcLower*InvH`!).
-3. **Zero-extra-hyp pin/probe bridges**: `akfCtx_pinsMatch_to_cacheSound` derives
-   `lkEnvCovPinsCacheSound` unconditionally from `LkEnvPinsMatch`, and
-   `kfCtx_dlEnvPin_to_probeWf` derives `LkEnvProbeWf` from `v2AlignEnvInv` + `dl_envPin`
-   (the `v2AdAlignRunMem → AkfCtxPreInv` packer lives in `UnivV2ArbCircuitDeclHooksPack` as
+3. **Zero-extra-hyp pin bridge**: `akfCtx_pinsMatch_to_cacheSound` derives
+   `lkEnvCovPinsCacheSound` unconditionally from `LkEnvPinsMatch` (while
+   `kfCtx_dlEnvPin_to_probeWf` from `UnivV2LiveKissatDeclHooksCtx` derives `LkEnvProbeWf`, and
+   the `v2AdAlignRunMem → AkfCtxPreInv` packer lives in `UnivV2ArbCircuitDeclHooksPack` as
    `akfs_pack_ctxPre_from_runMem`).
 -/
 
@@ -113,8 +113,6 @@ open UnivV2AccelTcSafeTopBridgeBase (lkTcDestroyExtCoreSpec lkTcDestroyExtCoreSp
   lkTcClearErrExtCoreSpec sfV2AdBridge_tcInit_mono sfV2AdBridge_tcMem_to_region120
   sfV2AdBridge_extFramed_pre)
 open UnivV2Layer1bGlue (sfV2AdBridge_extSem_has_lifecycle_Γ1b)
-open UnivV2LoopInvAlignState (v2AlignEnvInv)
-open UnivV2LoopAlignDriverLoopStepBase (dl_envPin)
 open UnivV2PinRoDecode (LkEnvPinsMatch)
 open UnivV2PinDynSem UnivV2PinDynKissat UnivV2PinFullLink
 open UnivV2KissatSoundCbExec (lkEnvCovPinsCacheSound)
@@ -124,7 +122,7 @@ open UnivV2LiveKissatFileBase (KfEqEnvOk)
 open UnivV2LiveKissatFileCache (kfc_strictSub_msStep)
 open UnivV2LiveKissatFileAd (kfaMkCfg)
 open UnivV2LiveKissatDeclHooksSafe
-open UnivV2LiveKissatDeclHooksCtx (KfCtxGenPreInv kfCtx_dlEnvPin_to_probeWf)
+open UnivV2LiveKissatDeclHooksCtx (KfCtxGenPreInv)
 open UnivV2ArbCircuitKissatPin (kwPinSpecsArb)
 open UnivV2ArbCircuitKissatBase (V2ArbKissatPinnedEnvRecsOk)
 open UnivV2ArbCircuitDeclHooksBase

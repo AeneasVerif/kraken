@@ -35,12 +35,12 @@ meta import LeanQbe.T.Native.Std3Guard
 **ZERO new public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
 Proves:
-1. **`akf_isDefEq_natU64_ok`**: real compiled `lk_tc_is_def_eq(tc, Nat, UInt64)` under LIVE Kissat
+1. **`akf_isDefEq_natU64_ok` & `akf_isDefEq_u64Nat_ok`**: real compiled
+   `lk_tc_is_def_eq(tc, Nat, UInt64)` and `lk_tc_is_def_eq(tc, UInt64, Nat)` under LIVE Kissat
    `SfV2KissatSoundExtInv` (`hooks ≠ 0#64`), returning `1#32` (`AkfTcInv` preserved!) or
    `0#32`/`2#32` (`SfTcMemSafeInvAtMemReachEx`).
-2. **DefEq & `ensure_pi` helpers**: `kf_rcReachMs_step`, `kf_hasFVar_zero_ok`,
-   `kf_isBoolTrue_nonConst_zero_ok`, `kf_isBoolTrue_str1_zero_ok`, `kf_isDelta_induct_zero_ok`,
-   `kf_tryStrLit_nonLit_ok`, `kf_isDefEqApp_nonApp_ok`, and `akf_lkEnsurePiCore_pi_ok`.
+2. **`akf_lkEnsurePiCore_pi_ok`**: `lk_tc_ensure_pi_core` on a `.forallE` expression over
+   `AkfTcInv` (reusing the `kf_*` DefEq helpers from `UnivV2LiveKissatFileTcDefEq`).
 -/
 
 set_option autoImplicit false

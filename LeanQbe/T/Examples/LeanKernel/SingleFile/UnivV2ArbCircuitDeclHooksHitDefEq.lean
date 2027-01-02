@@ -36,15 +36,15 @@ meta import LeanQbe.T.Native.Std3Guard
 **ZERO new public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
 Proves the live-Kissat literal-vs-call DefEq core and fallback helpers feeding Call 5
-(`UnivV2LiveKissatFileCall5`) on `akfThmDecl` for **ARBITRARY `claimRet : Nat`**
+(`UnivV2ArbCircuitDeclHooksCall5`) on `akfThmDecl` for **ARBITRARY `claimRet : Nat`**
 at **UNRESTRICTED `kf`** (including `kf = 128`) with **ZERO `hToCic`, ZERO `hHitToDyn`, ZERO
 `hPrfTy`**:
-1. Pure CIC congruence (`kfh_tr_det`, `akf_defEq_valTy_thmType_of_litCall`) and DefEq fallback
-   helpers (`akf_etaExp_nonRec_ok`, `akf_etaStruct_nonCtor_ok`,
-   `akf_unitLike_valTy_false_ok`).
+1. Pure CIC congruence (`akf_defEq_valTy_thmType_of_litCall`, importing `kfh_tr_det` from
+   `UnivV2LiveKissatFileDefEqHit`) and DefEq fallback helpers (`akf_etaExp_nonRec_ok`,
+   `akf_etaStruct_nonCtor_ok`, `akf_unitLike_valTy_false_ok`).
 2. **`akf_isDefEq_lit_call_liveHit_ok`**: real compiled `lean__tc_is_def_eq(rt, tc, claimRet,
-   kfUnsatCallExpr)` dispatching LIVE Kissat Mode-V `bv_solve_bytes_buf` HIT (via
-   `akf_unfoldDef_call_liveHit_ok` + MR 218 `v2KissatToCic_of_trEnvCastB_pins_ctorProof`)
+   akfCallExpr)` dispatching LIVE Kissat Mode-V `bv_solve_bytes_buf` HIT (via
+   `akf_unfoldDef_call_liveHit_ok` + MR 227 `v2ArbKissatToCic_of_trEnvCastB_pins_ctorProof`)
    AND clean 5-λ beta-reduction on MISS (`akf_whnfCore_evalNbBeta_ok`), preserving `AkfTcInv`!
 -/
 
@@ -107,7 +107,6 @@ open UnivTcFullAssemblyWpBase (sfAssemblyCore_compiledCalleeEnv sfAssemblyCore_w
   sfAssemblyCore_extraCompiledSpecs)
 open UnivTcFullCicBase (TcCastMeta)
 open UnivTcFullCicCastEnv (TrEnvCastB)
-open UnivMetaIndPreserveWitness (vNameUInt64W)
 open UnivMetaIndPreserveWitnessHelpers (lkEqIndValW)
 open UnivMpzBoundLeBase
 open UnivMpzBoundLeReach
@@ -226,14 +225,6 @@ private theorem kfh_trNatLit_nat_ty {progNat fuelNat workCap stubRet : Nat}
       hRecs.2.1.2.2.2.2.2.2.2.1
   | k + 1 => .appDF (kfh_const_hasType (ls := []) hRecs.2.1.2.2.1 rfl (fun _ h => nomatch h)
       hRecs.2.1.2.2.2.2.2.2.2.2.1) (kfh_trNatLit_nat_ty hRecs k)
-
-private theorem kfh_trNatLit_u64_ty {progNat fuelNat workCap stubRet : Nat}
-    {bud : VBudget} {env : Spec.VEnv}
-    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
-    (hRecs : V2ArbKissatPinnedEnvRecsOk progNat fuelNat workCap stubRet bud env) (n : Nat) :
-    HasTypeCastB (fun k => k ≤ 8) bud env oc 0 (fun _ => 0) []
-      (trNatLit n) (.const vNameUInt64W []) :=
-  .defeq (u := .succ .zero) (by decide) (akf_nat_u64_defEq hRecs) (kfh_trNatLit_nat_ty hRecs n)
 
 /-- `lean__tc_try_eta_expansion_core` (depth `2`) on non-lambda `t` and any `s` whose app-head is
 either `.lit` (tag `9 ≠ 4`) or `.const sNm us` (not `.recInfo`) — returns `(true, false, 0#32)`

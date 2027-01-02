@@ -43,7 +43,8 @@ Proves the live-hooks `UInt64` unfold and leaf-level TC helpers over `AkfTcInv` 
    `akf_isProp_leaf_ok`, `akf_proofIrrel_leaf_ok`.
 3. **DefEq fallback leaf helpers**: `akf_tryUnfoldProjApp_nonProj_ok`, `akf_offsetUndef_nonNat_ok`,
    `akf_etaExp_const_false_ok`, `akf_etaStruct_const_false_ok`, `akf_unitLike_nat_false_ok`, plus
-   `akf_updEr_ok`/`akf_wrEr_ok`/`akf_updLp_nil_ok` and `kf_adoptErrNe0_*_ms`.
+   `akf_updEr_ok`/`akf_wrEr_ok`/`akf_updLp_nil_ok` and
+   `akf_adoptErrNe0_zero_ms` / `akf_adoptErrNe0_nz_ms`.
 -/
 
 set_option autoImplicit false

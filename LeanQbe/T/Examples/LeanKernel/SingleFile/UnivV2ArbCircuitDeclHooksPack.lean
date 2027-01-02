@@ -58,10 +58,10 @@ meta import LeanQbe.T.Native.Std3Guard
 Provides the `AkfCtxPreInv`-specialized check & packing helpers (reusing `kfs_ctx_msStep_trans*`,
 `kfs_ctx_rcReachMs_step`, `kfs_ctx_liveHeapInv`, `kfs_ctx_dec_gen`, `kfs_ctx_opsUpdErr`,
 `kfs_lean_add_thm_split_wp`, `kfsPreThmFns`, and `kfs_preThm_bundle` verbatim from
-`UnivV2ArbCircuitDeclHooksPack`):
-1. `aakfs_ctx_checkName_thm_ok`, `aakfs_ctx_exprStruct_ok`, `aakfs_ctx_noMVarFVar_ok`,
-   `aakfs_ctx_noLooseBVars_ok`,
-2. `aakfs_pack_ctxPre_from_runMem`: packs `v2AdAlignRunMem` (with `kfMvBlkHookInv`) into
+`UnivV2LiveKissatDeclHooksStepBase`):
+1. `akfs_ctx_checkName_thm_ok`, `akfs_ctx_exprStruct_ok`, `akfs_ctx_noMVarFVar_ok`,
+   `akfs_ctx_noLooseBVars_ok`,
+2. `akfs_pack_ctxPre_from_runMem`: packs `v2AdAlignRunMem` (with `kfMvBlkHookInv`) into
    `AkfCtxPreInv` for arbitrary `(progNat fuelNat workCap : Nat)`!
 -/
 
@@ -87,7 +87,6 @@ open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open Runtime.LeanObj Runtime.Spec Runtime.ProofsLeanObj Runtime.ProofsTwoZoneExt
 open Core.Spec Core.ProofsTwoZone
 open Env.Decl Env.Spec Env.ProofsEnv Env.AddDecl Env.AddDeclProofs Env.DeclCicBridge
-open Env.QuotProofs (lkCps)
 open Spec Spec.Model Spec.TcEnvMetaCastCore
 open TypeChecker.Spec
 open TypeChecker.LocalCtxProofs (lkNameGenMem)
@@ -128,7 +127,6 @@ open UnivV2KissatSoundCbRecog (SfNativeBinTableExactMem)
 open UnivV2KissatSoundCb (SfV2KissatSoundExtInv)
 open UnivV2LiveKissatDeclHooksSafe
 open UnivV2LiveKissatDeclHooksSafeAd4 (kfMvBlkHookInv)
-open UnivV2LiveKissatDeclHooksCtx (KfCtxGenPreInv)
 open UnivV2LiveKissatDeclHooksStepBase (kfs_ctx_liveHeapInv)
 open UnivV2ArbCircuitDeclHooksBase
 open UnivV2ArbCircuitDeclHooksCtx
@@ -142,15 +140,6 @@ private theorem sep_mem_of_left {P Q : Mem 64 → Prop} {m : Mem 64} {q : BitVec
     (h : (P ⋆ Q) m) (hp : ∀ m1, P m1 → q ∈ m1) : q ∈ m := by
   obtain ⟨m1, _, hu, _, h1, _⟩ := sep_iff.mp h
   rw [← hu, ExtHashMap.union_eq, ExtHashMap.mem_union_iff]; exact Or.inl (hp m1 h1)
-
-private theorem kfs_payWf {rt : BitVec 64} {H : LkHeapMap} {ext : AllocMap}
-    {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m) :
-    ∀ p o, H p = some o → o.pay.Wf o.hdr o.cap := by
-  obtain ⟨_, _, _, _, ⟨_, hZP⟩, _⟩ := sep_iff.mp hm
-  obtain ⟨_, _, _, _, hC, _⟩ := sep_iff.mp hZP
-  rcases hC with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hcore, _, _⟩
-  exact fun p o hp => (hcore p o (Or.inl hp)).2.2.2.2.2.1
 
 
 public theorem akfs_ctx_checkName_thm_ok {progNat fuelNat workCap bud env oc}

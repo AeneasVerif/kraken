@@ -53,12 +53,15 @@ meta import LeanQbe.T.Native.Std3Guard
    ZERO `hTc4`, ZERO `hmE`, ZERO `hHook`**!
 2. **`akf_arbCircuitDeclHooks_archFree_zero_hyp_witness`**:
    compile-time `MetaM`-verified `0`-hyp (`raw & whnf isForall = false`, every whnf conjunct
-   non-trivial) arch-free master witness certifying concrete 12-pin `(envKissatStrLit,
-   lkenvKissatStrLit)` Full-CIC theorem extension, forged `claimRet = 99` + SAT/UNSAT controls,
-   and simultaneous constructive anti-vacuity inhabitation of runtime preconditions on
-   `lkenvKissatStrLit` (incl. `KfCacheInv` on empty `SfTcCaches`, `lkSfEnvPassesPins`,
-   `hPinCache` (`((0#32 : BitVec 32) &&& 0x100#32) = 0#32`), `lkEnvCovPinsCacheSound`,
-   `LkEnvProbeWf`, and `RespectsStdHooks`)!
+   non-trivial) arch-free 3-circuit master witness over `(envArbKissat, lkenvArbKissat)`
+   certifying:
+   - concrete Full-CIC `.thmDecl` (`akfThmDecl`) extension + consistency on
+     `kissatXorSelfProgBytes` and `kissatUnsatProgBytes`, plus SAT negative control on
+     `kissatSatProgBytes` claiming `20` (`rc ≠ 20` and `¬ IsDefEqCastB ...`), and
+   - simultaneous constructive anti-vacuity inhabitation of runtime preconditions on all three
+     `lkenvArbKissat` environments (`TrEnvCastB`, `EnvFreshAligned`, `lkSfEnvPassesPins`,
+     `V2ArbKissatPinnedEnvRecsOk`, `KfEqEnvOk`, `AkfCacheInv` on empty `SfTcCaches`, `hPinCache`
+     (`((0#32 : BitVec 32) &&& 0x100#32) = 0#32`), `RespectsStdHooks`, and `decodeLkmvBlob`)!
 -/
 
 set_option autoImplicit false
@@ -97,7 +100,7 @@ open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeBridgeWpBase UnivDecodeHelpersWp UnivDecodeHelpersWp7
 open UnivArenaDriverWpBase (c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2)
 open UnivArenaTotalSafetyWpBase
-open UnivAddDeclOwned (LkEnvProbeWf SfEnvLiveCore)
+open UnivAddDeclOwned (SfEnvLiveCore)
 open UnivAddDeclIndWpBase (region_mem_iff)
 open UnivAddIndTotalSafeBase (lkDecodeEnvData_preserve_on lkDecodeTcStateData_preserve_on)
 open UnivDeclStepTotalSafeBase (sfSafeTcInv_preserve lkDecodePreservesOn_of_heapLeOn)
@@ -137,7 +140,6 @@ open UnivV2GrandFusionStd3Gate (v2CheckStd3DeclSoundSpec v2CheckStd3DeclSoundSpe
 open UnivV2GfNonIndCloseStep (gfNi_twoZone_to_sfEnvLiveCore)
 open UnivV2QuotAndNonIndSoundDeclContains (LkEnvContainsDecl VEnvContainsDecl)
 open UnivV2KissatMvNonIndQuotCheck (qi_envMatches qi_envMatches_mono_on)
-open UnivV2KissatSoundCbExec (lkEnvCovPinsCacheSound)
 open UnivKissat10ModeVStepsAccel (kissatFuelBA)
 open UnivKissatGEnvEnv (ocKissat10)
 open UnivV2PinDynSem (kissatWorkCap8K lkSfEnvPassesPins)

@@ -164,12 +164,6 @@ private theorem kfa_eqv_wp_refl (progNat fuelNat workCap : Nat) :
       true := by
   simp [kwPinWpCtorTypeArb, LkExpr.eqv, LkExpr.eqWith]
 
-private theorem kfa_expTy_const_u64 (progNat fuelNat workCap : Nat) :
-    akfExpectedTy progNat fuelNat workCap (.const (lkStrName1 "UInt64") []) = some (.sort (.succ
-      .zero)) := by
-  unfold akfExpectedTy
-  simp [beq_false_of_ne (kfa_str1_ne_1 (a := "UInt64") (b := "Nat") (by decide))]
-
 private theorem kfa_expTy_const_baMk (progNat fuelNat workCap : Nat) :
     akfExpectedTy progNat fuelNat workCap (.const (lkStrName2 "ByteArray" "mk") []) =
       some (.forallE (lkStrName1 "a") (.const (lkStrName1 "Nat") [])
@@ -307,14 +301,6 @@ private theorem kfa_hasType_ba {progNat fuelNat workCap stubRet : Nat}
     HasTypeCastB (fun k => k ≤ 8) bud env oc 0 (fun _ => 0) []
       (.const vNameByteArray []) (.sort (.succ .zero)) :=
   kfa_hasType_const_nil hRecs.2.2.1.2.1 hRecs.2.2.1.2.2.2.2.2.2.1 rfl
-
-private theorem kfa_hasType_u64 {progNat fuelNat workCap stubRet : Nat}
-    {bud : VBudget} {env : Spec.VEnv}
-    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} (hRecs : V2ArbKissatPinnedEnvRecsOk progNat
-      fuelNat workCap stubRet bud env) :
-    HasTypeCastB (fun k => k ≤ 8) bud env oc 0 (fun _ => 0) []
-      (.const vNameUInt64W []) (.sort (.succ .zero)) :=
-  kfa_hasType_const_nil hRecs.2.2.2.1.2.2.1 hRecs.2.2.2.1.2.2.2.2.2.2.2.2.1 rfl
 
 private theorem kfa_hasType_wpApp {progNat fuelNat workCap stubRet : Nat}
     {bud : VBudget} {env : Spec.VEnv}
@@ -1275,7 +1261,7 @@ private theorem kfa_infer_unsatCall_ok
 public section
 /-! ## 3. `io = true` App-Spine Inference & `lk_tc_is_prop` on `Eq.{1} Nat a b` -/
 
-/-- `lean__tc_infer_type_core(rt, tc, e, true)` (depth `5`) on ANY `eE = Eq.{1} UInt64 a b`
+/-- `lean__tc_infer_type_core(rt, tc, e, true)` (depth `5`) on ANY `eE = Eq.{1} Nat a b`
 with `akfExpectedTy progNat fuelNat workCap eE = some (.sort .zero)` (covers BOTH `akfThmType
     progNat fuelNat workCap claimRet` AND
 `akfValTy claimRet`!): returns `.sort .zero` (`Prop`), preserving `AkfTcInv`! -/
@@ -1681,7 +1667,7 @@ theorem akf_inferEqApp_ioTrue_ok
                               akf_inv_fuel_le (by omega) hI5⟩))),
               fun _ _ hp => hp⟩
 
-/-- `lk_tc_is_prop(tc, e)` (depth `9`) on ANY `eE = Eq.{1} UInt64 a b` with
+/-- `lk_tc_is_prop(tc, e)` (depth `9`) on ANY `eE = Eq.{1} Nat a b` with
 `akfExpectedTy progNat fuelNat workCap eE = some (.sort .zero)`: returns `1#32` (`true`, preserving
     `AkfTcInv`) or `2#32`
 (`ERR`, preserving `SfTcMemSafeInvAtMemReachEx`)! -/
@@ -1946,7 +1932,7 @@ theorem akf_tcCheck_thmType_ok
   have hSort1Ty : HasTypeCastB (fun k => k ≤ 8) bud env oc 0 (fun _ => 0) []
       (.sort (.succ .zero)) (.sort (.succ (.succ .zero))) :=
     IsDefEqCastB.sortDF trivial trivial (fun _ => rfl) (by decide)
-  -- `Eq.{1} UInt64` (depth 6)
+  -- `Eq.{1} Nat` (depth 6)
   have hEqU64 : ∀ {kf1 H1 R1 p1 m1} {Q1 : Post [.bool, i64, i32]},
       AkfTcInv progNat fuelNat workCap bud env oc lkenv cfgMs rawBase extInv H1 R1 A F 0 kf1 m1 →
       LiveExprIn H1 p1 (.app (.const (lkStrName1 "Eq") [.succ .zero])

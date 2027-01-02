@@ -29,10 +29,10 @@ meta import LeanQbe.T.Native.Std3Guard
 `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`,
 **ZERO new public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
-Lifts `v2KissatHit_tryReduceAccelGated_live_sound` + MR 218's zero-`hToCic`
-`v2KissatToCic_of_trEnvCastB_pins_ctorProof` directly over **`AkfTcInv`** so BOTH HIT
+Lifts `v2KissatHit_tryReduceAccelGated_live_sound` + MR 227's zero-`hToCic`
+`v2ArbKissatToCic_of_trEnvCastB_pins_ctorProof` directly over **`AkfTcInv`** so BOTH HIT
 (`ar` = `.lit (.natVal stubRet)` + Full-CIC `IsDefEqCastB ... (akfCallVExpr (encodeBytes progBytes)
-    (encodeBytes fuelBytes) pinWorkCap) (trNatLit 20) UInt64`)
+    (encodeBytes fuelBytes) pinWorkCap) (trNatLit stubRet) Nat`)
 AND MISS (`akf_unfoldAppSpine_evalNb_ok` → 5-arg `kwPinEvalNbVal stubRet` app) preserve the FULL
 `AkfTcInv` (including `AkfCacheInv` over `mInfer`/`mInferOnly`/`mWhnf`/`mFail`/`mDefEq`) for
 **arbitrary `claimRet : Nat`** at **unrestricted `kf`** (including `kf = 128`)!
@@ -1126,8 +1126,8 @@ theorem akf_accelDispatch_call_liveHit_ok
 (`minFloor + 5 * stepCost ≤ k ≤ maxB`):
 - On **HIT** (`lk_tc_accel_dispatch` returns `ar ≠ 0`): returns `ar` with
   `LiveExprIn H' ar (.lit (.natVal stubRet))` + Full-CIC `IsDefEqCastB ... (akfCallVExpr
-    (encodeBytes progBytes) (encodeBytes fuelBytes) pinWorkCap) (trNatLit 20)
-  UInt64`, preserving `AkfTcInv`!
+    (encodeBytes progBytes) (encodeBytes fuelBytes) pinWorkCap) (trNatLit stubRet)
+  Nat`, preserving `AkfTcInv`!
 - On **MISS** (`lk_tc_accel_dispatch` returns `0`): executes `lk_sf_tc_unfold_app_spine`, returning
   `out` with `LiveExprIn H' out outE`, `lkExprGetAppFn outE = kwPinEvalNbVal stubRet`, and
   `lkExprAppNumArgs outE = 5`, preserving `AkfTcInv`! -/

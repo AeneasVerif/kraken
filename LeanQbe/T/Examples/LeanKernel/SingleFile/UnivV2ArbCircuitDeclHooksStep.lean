@@ -38,9 +38,10 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Discharges **`hStore` completely** (`lean__env_store_const` → `lk_env_add_const` +
 `lk_env_update_clean_single` → `SfEnvLiveCore rt H4 envRaw lkenv'`) inside real compiled
-`foldFnEnv ro Ψ_ad Γ0 lkSfV2AdPostPreDeclHooks "lk_env_add_decl"` on `kfUnsatThmDecl thmNm
-claimRet` (for ARBITRARY `thmNm`, ARBITRARY `claimRet : Nat`!) by conjoining Track A
-(`v2AdAlignRunMem` + `kfSafe_ad4_align_pin`) and Track B (`KfCtxPreInv` + MR 220's LIVE Kissat
+`foldFnEnv ro Ψ_ad Γ0 lkSfV2AdPostPreDeclHooks "lk_env_add_decl"` on
+`akfThmDecl (encodeBytes progBytes) (encodeBytes fuelBytes) pinWorkCap thmNm claimRet` (for
+ARBITRARY `thmNm`, ARBITRARY `claimRet : Nat`!) by conjoining Track A (`v2AdAlignRunMem` +
+`kfSafe_ad4_align_pin`) and Track B (`AkfCtxPreInv` + MR 228's arbitrary-circuit LIVE Kissat
 `bv_solve_bytes_buf` HIT at unrestricted `kf = 128`) at `lean__check_constant_val`,
 `lean__add_decl_tc_is_prop`, and `lean__check_val_has_type` via `v2ObsEnvConj Γ17`:
 - **ZERO `hStore`, ZERO `hToCic`, ZERO `hHitToDyn`, ZERO `hPrfTy`, ZERO `hJitExec`, ZERO `hTc4`,
@@ -1296,11 +1297,12 @@ public section
 
 /-- **ZERO-`hStore`, ZERO-`hToCic`, ZERO-`hTc4`, ZERO-`hmE` Live Kissat `lk_env_add_decl`
 (`.thmDecl`) Soundness (`akf_addDecl_thm_liveKissat_noStore_sound`):**
-conjoins Track A (`v2AdAlignRunMem` via `kfSafe_ad4_align_pin`) and Track B (`KfCtxPreInv` via
-`kfCtx_ad*` firing MR 220's LIVE `bv_solve_bytes_buf` HIT at unrestricted `kf = 128`) at
-`lean__check_constant_val`, `lean__add_decl_tc_is_prop`, and `lean__check_val_has_type`, then
-discharges `lean__env_store_const` (`lk_env_add_const` + `lk_env_update_clean_single`) directly on
-Track A to produce `SfEnvLiveCore rt H4 envRaw lkenv'` + Full-CIC theorem soundness! -/
+conjoins Track A (`v2AdAlignRunMem` via `kfSafe_ad4_align_pin`) and Track B (`AkfCtxPreInv` via
+`akfCtx_ad*` firing MR 228's arbitrary-circuit LIVE `bv_solve_bytes_buf` HIT at unrestricted
+`kf = 128`) at `lean__check_constant_val`, `lean__add_decl_tc_is_prop`, and
+`lean__check_val_has_type`, then discharges `lean__env_store_const` (`lk_env_add_const` +
+`lk_env_update_clean_single`) directly on Track A to produce `SfEnvLiveCore rt H4 envRaw lkenv'`
++ Full-CIC theorem soundness! -/
 theorem akf_addDecl_thm_liveKissat_noStore_sound
     {semL2 semL2P : Env → Env} {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat}
     {semAt semAtP : Env → Nat → Env}
