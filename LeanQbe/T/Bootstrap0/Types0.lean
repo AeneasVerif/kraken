@@ -20,6 +20,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Bootstrap0
 
+open Kraken.X64
+
 /-- Numeric `UInt32` symbol ID used throughout `leanqbe0` to avoid string/bignum checks in LCNF. -/
 abbrev Sym0 := UInt32
 
@@ -188,6 +190,8 @@ end
 public section
 
 namespace LeanQbe.T.Bootstrap0
+
+open Kraken.X64
 
 set_option compiler.extract_closed false
 

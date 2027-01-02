@@ -53,7 +53,7 @@ def non_negative(s):
     return n
 
 
-def run_fuzzer(asm_tests, as_cmd, ld_cmd, emu_cmd=(), description=None):
+def make_parser(description=None):
     p = argparse.ArgumentParser(description=description)
     p.add_argument("--seed", type=non_negative, default=42)
     p.add_argument("--batches", type=non_negative, default=5)
@@ -61,7 +61,12 @@ def run_fuzzer(asm_tests, as_cmd, ld_cmd, emu_cmd=(), description=None):
     p.add_argument("--length", type=non_negative, default=12)
     p.add_argument("--only", default="",
                    help="comma-separated mnemonic prefixes to restrict the instruction pool to, e.g. sha256,pshuf")
-    args = p.parse_args()
+    return p
+
+
+def run_fuzzer(asm_tests, as_cmd, ld_cmd, emu_cmd=(), description=None, generate_args=(), args=None):
+    if args is None:
+        args = make_parser(description).parse_args()
     only = [s.strip() for s in args.only.split(",") if s.strip()]
 
     per_mnemonic = Counter()
@@ -70,7 +75,7 @@ def run_fuzzer(asm_tests, as_cmd, ld_cmd, emu_cmd=(), description=None):
     for b in range(args.batches):
         seed = args.seed + b
         request = {"seed": seed, "count": args.batch_size, "length": args.length, "only": only}
-        generated = kraken(asm_tests.KRAKEN_RUNNER, "--generate", inp=json.dumps(request).encode())
+        generated = kraken(asm_tests.KRAKEN_RUNNER, *generate_args, "--generate", inp=json.dumps(request).encode())
         pool = generated["pool"]
         unmatched = [prefix for prefix in only if not any(m.startswith(prefix) for m in pool)]
         if unmatched:

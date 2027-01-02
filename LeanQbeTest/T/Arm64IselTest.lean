@@ -45,6 +45,7 @@ section
 
 namespace LeanQbeTest.T.Arm64IselTest
 
+open Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Arm64
 open Kraken.AArch64.Parser
@@ -597,7 +598,8 @@ theorem subwordProg_small : (iselLayout.apply subwordProg).sizeBefore
 @[instance_reducible] def subwordHost : Host :=
   Host.ofLayout subwordProg iselLayout subwordProg_small
 
-/-- Non-zero upper garbage bits `[8..63]`/`[16..63]` do not pollute sub-word shifts, comparisons, or `sdiv`. -/
+/-- Non-zero upper garbage bits `[8..63]`/`[16..63]` do not pollute sub-word shifts, comparisons,
+or `sdiv`. -/
 theorem subword_garbage_witness {s : MachineData}
     (hx1 : armMach.getGpr s (.reg .X1) = 0xDEAD0000_0000FF80#64)
     (hx2 : armMach.getGpr s (.reg .X2) = 0x12340000_0000FF03#64)
@@ -671,7 +673,8 @@ theorem subword_garbage_witness {s : MachineData}
   · rw [hfr3.1 _ (by simp [tupDstGprs, armScratch])]; exact rx6_3
   · rw [hfr3.1 _ (by simp [tupDstGprs, armScratch])]; exact rx7
 
-/-! ## 8. `.SP` corner cases (unaligned `SP`, `.bool .flag` store/load, `movi`/`mov`/`setcc`/`jnzGpr`) & `jnzGpr` upper bits -/
+/-! ## 8. `.SP` corner cases (unaligned `SP`, `.bool .flag` store/load,
+`movi`/`mov`/`setcc`/`jnzGpr`) & `jnzGpr` upper bits -/
 
 def spMovi : List Directive := armGpr.movi .SP 0x123456789ABCDEF3#64
 def spMov : List Directive := armGpr.mov (.reg .X0) .SP
@@ -693,7 +696,8 @@ theorem spProg_small : (iselLayout.apply spProg).sizeBefore spProg.length < 2 ^ 
 
 @[instance_reducible] def spHost : Host := Host.ofLayout spProg iselLayout spProg_small
 
-/-- Unaligned `.SP` works cleanly across `movi`, `mov`, flag `store`/`load`, `setcc`, and `jnzGpr`. -/
+/-- Unaligned `.SP` works cleanly across `movi`, `mov`, flag `store`/`load`, `setcc`, and
+`jnzGpr`. -/
 theorem sp_corner_witness {s : MachineData}
     (heq : armMach.evalCond s .eq = true)
     (hcs : armMach.evalCond s .cs = true)

@@ -807,7 +807,7 @@ theorem byteStep1_of_fetch16 {cfg : Config} {img : ByteArray} {baseAddr : BitVec
 def effectsReach {w : Nat} (st' : MachineState w) : Effects w → Prop
   | .done a => st' = a
   | .unimplemented _ | .gp_unaligned .. | .divide_error | .unaligned_sp _
-  | .nonmem_load .. | .nonmem_store .. => False
+  | .nonmem_load .. | .nonmem_store .. | .nonmem_rmw .. => False
   | @Kraken.Effects.undefined _ _ α _ cont => ∃ v : α, effectsReach st' (cont v)
   | .require_read_access _ ok | .require_write_access _ ok
   | .require_exec_access _ ok => effectsReach st' (ok ())
@@ -817,7 +817,7 @@ theorem effectsReach_sound {w : Nat} (eff : Effects w) {P : MachineState w → P
   induction eff with
   | done _ => cases hr; exact hall
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hr.elim
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact hr.elim
   | undefined _ ih => rcases hr with ⟨v, hv⟩; exact ih v (hall v) hv
   | require_read_access _ _ ih | require_write_access _ _ ih
   | require_exec_access _ _ ih => exact ih () hall hr
@@ -827,7 +827,7 @@ theorem effectsReach_exists {w : Nat} (eff : Effects w) {P : MachineState w → 
   induction eff with
   | done a => exact ⟨a, rfl, hall⟩
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hall.elim
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact hall.elim
   | @undefined α inst _ ih =>
     let v : α := inst.from_hash 0
     obtain ⟨st', hr, hp⟩ := ih v (hall v)

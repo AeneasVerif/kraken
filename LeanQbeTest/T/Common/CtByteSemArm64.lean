@@ -27,6 +27,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Common.CtByteSemArm64
 
+open Kraken.AArch64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Native.Curve25519Limbs
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.ImageCheck
@@ -209,7 +210,8 @@ public theorem arm64ExecCT_sound {img : CodeImage} {entry : String} {abi : Nativ
     exact List.append_ne_nil_of_left_ne_nil (effectsTrace_ne_nil _ hstep) _
 #assert_std3 arm64ExecCT_sound
 
-private theorem arm64ExecCT_constantTime_of_ct {img : CodeImage} {hostOf : Int64 → _root_.Host}
+private theorem arm64ExecCT_constantTime_of_ct {img : CodeImage}
+    {hostOf : Int64 → _root_.Host}
     {entry : String} {abi : NativeAbi} {fns : List CtFnSpec} {fn : CtFnSpec}
     (hhost : HostsImage img curve25519Cert.code hostOf)
     (hnoLit : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →

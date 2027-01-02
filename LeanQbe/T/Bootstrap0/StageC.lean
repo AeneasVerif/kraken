@@ -29,6 +29,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 open LeanQbe.T.Frontend.C0
 
 /-! ## 1. Multi-Function C0 Kernel Definitions (`Frontend.C0.TFlatFn`) -/

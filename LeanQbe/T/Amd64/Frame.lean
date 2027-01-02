@@ -24,6 +24,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
+open Kraken.X64
+
 /-- Frame byte size for `ns` 8-byte slots, keeping `frameSize ns ≡ 8 (mod 16)` so `rsp` is
 16-byte aligned at calls after the 8-byte return address is pushed. -/
 def x64FrameSize (ns : Nat) : Nat :=
@@ -236,8 +238,36 @@ abbrev x64LeaScale8I (rb ri rd : Reg64) : Instr :=
 def x64LeaScale8D (rb ri rd : Reg64) : Directive :=
   .instr (x64LeaScale8I rb ri rd)
 
+/-- Map a `1..9`-byte multi-byte NOP length to `(addrW, opW)` on `.regular addrW opW .nop`. -/
+def x64NopWidths : Nat → Width × Width
+  | 1 => (.W64, .W64)
+  | 2 => (.W64, .W16)
+  | 3 => (.W64, .W32)
+  | 4 => (.W64, .W8)
+  | 5 => (.W32, .W64)
+  | 6 => (.W32, .W32)
+  | 7 => (.W32, .W16)
+  | 8 => (.W32, .W8)
+  | 9 => (.W16, .W64)
+  | _ => (.W64, .W64)
+
+/-- Recover the `1..9`-byte NOP length tag from `(addrW, opW)` on `.regular addrW opW .nop`. -/
+def x64NopLen? : Width → Width → Option Nat
+  | .W64, .W64 => some 1
+  | .W64, .W16 => some 2
+  | .W64, .W32 => some 3
+  | .W64, .W8  => some 4
+  | .W32, .W64 => some 5
+  | .W32, .W32 => some 6
+  | .W32, .W16 => some 7
+  | .W32, .W8  => some 8
+  | .W16, .W64 => some 9
+  | _, _ => none
+
 /-- `nop` of exact encoded byte length `len` (`1..9`). -/
-abbrev x64NopI (len : Nat) : Instr := insI (.nop len)
+abbrev x64NopI (len : Nat) : Instr :=
+  let p := x64NopWidths len
+  .regular p.1 p.2 .nop
 
 /-- `nop` of exact encoded byte length `len` (`1..9`). -/
 def x64NopD (len : Nat) : Directive := .instr (x64NopI len)

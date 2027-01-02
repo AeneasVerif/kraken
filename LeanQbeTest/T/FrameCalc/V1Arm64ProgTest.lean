@@ -21,7 +21,7 @@ set_option framecalc.check true
 
 namespace FCV1Arm64ProgTest
 
-open Std Std.ExtHashMap Kraken.AArch64.Parser LeanQbe.T LeanQbe.T.FC
+open Std Std.ExtHashMap Kraken.AArch64 Kraken.AArch64.Parser LeanQbe.T LeanQbe.T.FC
 open Kraken (WellFormedLayout)
 
 def stp_stur_ldp_prog : Program := ⸨prog|
@@ -84,9 +84,6 @@ theorem stp_stur_ldp_prog_correct [layout : WellFormedLayout stp_stur_ldp_prog]
   sym =>
   kstep
   kframe
-  tactic =>
-  dsimp only [Kraken.Effects.All]
-  sym =>
   kstep
   kframe
   tactic =>
@@ -165,7 +162,6 @@ theorem symreg_ldr_correct (rd : XReg) (a v : BitVec 64) {R : DataMem → Prop}
     (MachineData.load s a .W64 fun w s' =>
       Kraken.Effects.done ⟨{ s' with regs := s'.regs.setXReg rd w }, p.upper⟩).All post := by
   sym => kstep; kframe; tactic =>
-  rw [Kraken.Effects.All_require_read_access]
   change post
     ⟨{ s with regs := s.regs.setXReg rd (BitVec.ofInt 64 (Int.ofBytes (Int.toBytes 8 v.toInt))) },
       p.upper⟩

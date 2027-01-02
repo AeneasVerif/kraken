@@ -8,7 +8,7 @@ public import Kraken.AArch64.Semantics
 
 set_option autoImplicit false
 
-namespace Reg64s
+namespace Kraken.AArch64.Reg64s
 
 variable (regs : Reg64s) (r r' : XReg) (v v' : BitVec 64)
 
@@ -121,4 +121,4 @@ public theorem setXReg_setXReg_comm (h : r ≠ r') :
 @[simp] public theorem setRegOrSp_sp64 :
     regs.setRegOrSp (.low .SP .W64) v = { regs with SP := UInt64.ofBitVec v } := rfl
 
-end Reg64s
+end Kraken.AArch64.Reg64s

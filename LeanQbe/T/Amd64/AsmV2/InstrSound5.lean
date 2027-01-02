@@ -19,6 +19,8 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
+open Kraken.X64
+
 
 /-! ## 1. Descriptors & Kernel Verification (`BSWAP`, `RORX`, `MULX`, Ctrl, Branches) -/
 
@@ -853,10 +855,11 @@ private theorem encodeNop12_rel (len : Nat) (is2 : Bool) (tail : List UInt8)
     {pc : Int64} {labels : Kraken.Label → Int64}
     (h1 : 1 ≤ len) (h9 : len ≤ 9) (h3 : ¬(3 ≤ len)) (his2 : (len == 2) = is2)
     (hlen : (encodePacket
-      (EncPacket.mk "NOP" (.legacy is2 false none) [0x90] none none .none)).length = len) :
+      (EncPacket.mk "NOP" (.legacy is2 false none) [0x90] none none .none)).length = len)
+    (aw w : Width) (hnop : nopLen? aw w = some len) :
     let pkt := EncPacket.mk "NOP" (.legacy is2 false none) [0x90] none none .none
     XedKrakenDecodeRel (encodePacket pkt ++ tail) (encodePacket pkt).length
-      (.regular .W64 .W64 (.nop len)) pc labels := by
+      (.regular aw w .nop) pc labels := by
   intro pkt
   refine decode_cps (p := pkt) tail hasFormSpec_nop90
     (by cases is2 <;> decide) (by cases is2 <;> decide) fun _ env₂ hxd hfin hroles => ?_
@@ -865,7 +868,10 @@ private theorem encodeNop12_rel (len : Nat) (is2 : Bool) (tail : List UInt8)
   have heosz : env₂.get "EOSZ" = (if is2 then 1 else 2) := by
     have he := hfin.1.2.2.2.2.2.1 rfl
     cases is2 <;> exact he
-  exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2⟩, rfl, h1, h9, hlen, rfl,
+  refine ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, by cases aw <;> cases w <;> exact hoszRep.2⟩,
+    ?_⟩
+  simp only [hnop]
+  exact ⟨h1, h9, hlen, rfl,
     fun _ => ⟨nonSuppOps_0 (env := env₂) hroles, by rw [his2]; exact hoszRep.1,
       by rw [his2]; exact heosz⟩,
     fun h => absurd h h3⟩
@@ -876,11 +882,12 @@ private theorem encodeNop39_rel (len : Nat) (h66 : Bool) (ma : MemAddr)
     (h1 : 1 ≤ len) (h9 : len ≤ 9) (h2 : ¬(len ≤ 2)) (hh66 : (len == 6 || len == 9) = h66)
     (hlen : (encodePacket
       (EncPacket.mk "NOP" (.legacy h66 false none) [0x0F, 0x1F] none (some (0#3, .mem ma))
-        .none)).length = len) :
+        .none)).length = len)
+    (aw w : Width) (hnop : nopLen? aw w = some len) :
     let pkt := EncPacket.mk "NOP" (.legacy h66 false none) [0x0F, 0x1F] none (some (0#3, .mem ma))
       .none
     XedKrakenDecodeRel (encodePacket pkt ++ tail) (encodePacket pkt).length
-      (.regular .W64 .W64 (.nop len)) pc labels := by
+      (.regular aw w .nop) pc labels := by
   intro pkt
   have hmat : PacketMatchesDesc pkt false false nop0f1fMemDesc = true :=
     packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl rfl rfl rfl (Or.inl rfl) rfl rfl rfl rfl
@@ -895,50 +902,54 @@ private theorem encodeNop39_rel (len : Nat) (h66 : Bool) (ma : MemAddr)
   have heosz : env₂.get "EOSZ" = (if h66 then 1 else 2) := by
     have he := hfin.1.2.2.2.2.2.1 rfl
     cases h66 <;> exact he
-  exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2⟩, rfl, h1, h9, hlen, rfl,
+  refine ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, by cases aw <;> cases w <;> exact hoszRep.2⟩,
+    ?_⟩
+  simp only [hnop]
+  exact ⟨h1, h9, hlen, rfl,
     fun h => absurd h h2,
     fun _ => ⟨o0, m, hopsEq, hm, hmw, by rw [hh66]; exact hoszRep.1, by rw [hh66]; exact heosz⟩⟩
 
-theorem encodeNop_sound {len : Nat} {pkt : EncPacket} (tail : List UInt8)
+theorem encodeNop_sound {aw w : Width} {len : Nat} {pkt : EncPacket} (tail : List UInt8)
+    (hnop : nopLen? aw w = some len)
     (h : encodeNopPacket len = .ok pkt)
     {pc : Int64} {labels : Kraken.Label → Int64} :
     XedKrakenDecodeRel (encodePacket pkt ++ tail) (encodePacket pkt).length
-      (.regular .W64 .W64 (.nop len)) pc labels := by
+      (.regular aw w .nop) pc labels := by
   match len with
   | 1 =>
     cases Except.ok.inj h
-    exact encodeNop12_rel 1 false tail (by decide) (by decide) (by decide) rfl rfl
+    exact encodeNop12_rel 1 false tail (by decide) (by decide) (by decide) rfl rfl aw w hnop
   | 2 =>
     cases Except.ok.inj h
-    exact encodeNop12_rel 2 true tail (by decide) (by decide) (by decide) rfl rfl
+    exact encodeNop12_rel 2 true tail (by decide) (by decide) (by decide) rfl rfl aw w hnop
   | 3 =>
     cases Except.ok.inj h
     exact encodeNop39_rel 3 false (.baseDisp .rax .none) rfl tail
-      (by decide) (by decide) (by decide) rfl rfl
+      (by decide) (by decide) (by decide) rfl rfl aw w hnop
   | 4 =>
     cases Except.ok.inj h
     exact encodeNop39_rel 4 false (.baseDisp .rax (.disp8 0#8)) rfl tail
-      (by decide) (by decide) (by decide) rfl rfl
+      (by decide) (by decide) (by decide) rfl rfl aw w hnop
   | 5 =>
     cases Except.ok.inj h
     exact encodeNop39_rel 5 false (.sib .rax .rax .W8 (.disp8 0#8)) rfl tail
-      (by decide) (by decide) (by decide) rfl rfl
+      (by decide) (by decide) (by decide) rfl rfl aw w hnop
   | 6 =>
     cases Except.ok.inj h
     exact encodeNop39_rel 6 true (.sib .rax .rax .W8 (.disp8 0#8)) rfl tail
-      (by decide) (by decide) (by decide) rfl rfl
+      (by decide) (by decide) (by decide) rfl rfl aw w hnop
   | 7 =>
     cases Except.ok.inj h
     exact encodeNop39_rel 7 false (.baseDisp .rax (.disp32 0#32)) rfl tail
-      (by decide) (by decide) (by decide) rfl rfl
+      (by decide) (by decide) (by decide) rfl rfl aw w hnop
   | 8 =>
     cases Except.ok.inj h
     exact encodeNop39_rel 8 false (.sib .rax .rax .W8 (.disp32 0#32)) rfl tail
-      (by decide) (by decide) (by decide) rfl rfl
+      (by decide) (by decide) (by decide) rfl rfl aw w hnop
   | 9 =>
     cases Except.ok.inj h
     exact encodeNop39_rel 9 true (.sib .rax .rax .W8 (.disp32 0#32)) rfl tail
-      (by decide) (by decide) (by decide) rfl rfl
+      (by decide) (by decide) (by decide) rfl rfl aw w hnop
   | 0 | _ + 10 => cases h
 
 /-! ## 5. SSE2 `MOVUPS` Soundness -/

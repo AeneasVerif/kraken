@@ -13,7 +13,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-! ## 3. Scratch-Preserving Fallback `armOpScr_keep_fallsTo` (`OPT-7b`) -/
 

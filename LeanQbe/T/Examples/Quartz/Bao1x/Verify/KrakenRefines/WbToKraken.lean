@@ -362,11 +362,12 @@ private theorem machineData_load_dmem_mono (addr : BitVec 32) (mw : MemWidth)
     simp only [hnal]
     have hCore : (match Mem.loadInt d0.dmem addr mw.bytes with
         | some i => ret0 (BitVec.ofInt mw.bits i) d0
-        | none => .nonmem_load d0.dmem addr mw.bits fun v dmem => ret0 v { d0 with dmem }).All Q0 →
+        | none => .nonmem_load d0.dmem addr mw.bytes
+            fun bs dmem => ret0 (.ofBytes mw.bits bs) { d0 with dmem }).All Q0 →
         (match Mem.loadInt d1.dmem addr mw.bytes with
         | some i => ret1 (BitVec.ofInt mw.bits i) d1
-        | none =>
-          .nonmem_load d1.dmem addr mw.bits fun v dmem => ret1 v { d1 with dmem }).All Q1 := by
+        | none => .nonmem_load d1.dmem addr mw.bytes
+            fun bs dmem => ret1 (.ofBytes mw.bits bs) { d1 with dmem }).All Q1 := by
       intro h0
       cases hld : Mem.loadInt d0.dmem addr mw.bytes with
       | none => rw [hld] at h0; exact False.elim h0
@@ -395,10 +396,12 @@ private theorem machineData_store_dmem_mono (addr : BitVec 32) {mw : MemWidth} (
     simp only [hnal]
     have hCore : (match Mem.loadInt d0.dmem addr mw.bytes with
         | some _ => ret0 { d0 with dmem := Mem.storeInt d0.dmem addr mw.bytes v.toInt }
-        | none => .nonmem_store d0.dmem addr v fun dmem => ret0 { d0 with dmem }).All Q0 →
+        | none => .nonmem_store d0.dmem addr (v.toBytes mw.bytes)
+            fun dmem => ret0 { d0 with dmem }).All Q0 →
         (match Mem.loadInt d1.dmem addr mw.bytes with
         | some _ => ret1 { d1 with dmem := Mem.storeInt d1.dmem addr mw.bytes v.toInt }
-        | none => .nonmem_store d1.dmem addr v fun dmem => ret1 { d1 with dmem }).All Q1 := by
+        | none => .nonmem_store d1.dmem addr (v.toBytes mw.bytes)
+            fun dmem => ret1 { d1 with dmem }).All Q1 := by
       intro h0
       cases hld : Mem.loadInt d0.dmem addr mw.bytes with
       | none => rw [hld] at h0; exact False.elim h0

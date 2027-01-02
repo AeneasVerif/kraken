@@ -15,7 +15,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 /-! ## 3. `opShift_spec` (`shl`/`lshr`/`ashr`/`rotl`/`rotr`, BMI2 + 8/16-bit mask trap) -/
 

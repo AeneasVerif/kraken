@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar
 
-open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbe.T LeanQbe.T.Arm64 Kraken.AArch64
 open LeanQbe.T.Examples.Flint.Src.Qqbar
 open LeanQbe.T.Examples.Flint.Build.Qqbar
 
@@ -107,22 +107,22 @@ public theorem flintQqbarCode_unique : ∀ (i j : Nat) (l : String),
   simp only [List.map_nil, List.append_nil] at h
   exact h hi hj
 
-@[expose] public noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks g0)
-@[expose] public noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks g1)
-@[expose] public noncomputable def ds2 : _root_.Program := chunksCode (SegChunks.allChunks g2)
-@[expose] public noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks g3)
-@[expose] public noncomputable def ds4 : _root_.Program := chunksCode (SegChunks.allChunks g4)
-@[expose] public noncomputable def ds5 : _root_.Program := chunksCode (SegChunks.allChunks g5)
-@[expose] public noncomputable def ds6 : _root_.Program := chunksCode (SegChunks.allChunks g6)
-@[expose] public noncomputable def ds7 : _root_.Program := chunksCode (SegChunks.allChunks g7)
-@[expose] public noncomputable def ds8 : _root_.Program := chunksCode (SegChunks.allChunks g8)
-@[expose] public noncomputable def ds9 : _root_.Program := chunksCode (SegChunks.allChunks g9)
-@[expose] public noncomputable def ds10 : _root_.Program := chunksCode (SegChunks.allChunks g10)
-@[expose] public noncomputable def ds11 : _root_.Program := chunksCode (SegChunks.allChunks g11)
-@[expose] public noncomputable def ds12 : _root_.Program := chunksCode (SegChunks.allChunks g12)
-@[expose] public noncomputable def ds13 : _root_.Program := chunksCode (SegChunks.allChunks g13)
-@[expose] public noncomputable def ds14 : _root_.Program := chunksCode (SegChunks.allChunks g14)
-@[expose] public noncomputable def ds15 : _root_.Program := chunksCode (SegChunks.allChunks g15)
+@[expose] public noncomputable def ds0 : Program := chunksCode (SegChunks.allChunks g0)
+@[expose] public noncomputable def ds1 : Program := chunksCode (SegChunks.allChunks g1)
+@[expose] public noncomputable def ds2 : Program := chunksCode (SegChunks.allChunks g2)
+@[expose] public noncomputable def ds3 : Program := chunksCode (SegChunks.allChunks g3)
+@[expose] public noncomputable def ds4 : Program := chunksCode (SegChunks.allChunks g4)
+@[expose] public noncomputable def ds5 : Program := chunksCode (SegChunks.allChunks g5)
+@[expose] public noncomputable def ds6 : Program := chunksCode (SegChunks.allChunks g6)
+@[expose] public noncomputable def ds7 : Program := chunksCode (SegChunks.allChunks g7)
+@[expose] public noncomputable def ds8 : Program := chunksCode (SegChunks.allChunks g8)
+@[expose] public noncomputable def ds9 : Program := chunksCode (SegChunks.allChunks g9)
+@[expose] public noncomputable def ds10 : Program := chunksCode (SegChunks.allChunks g10)
+@[expose] public noncomputable def ds11 : Program := chunksCode (SegChunks.allChunks g11)
+@[expose] public noncomputable def ds12 : Program := chunksCode (SegChunks.allChunks g12)
+@[expose] public noncomputable def ds13 : Program := chunksCode (SegChunks.allChunks g13)
+@[expose] public noncomputable def ds14 : Program := chunksCode (SegChunks.allChunks g14)
+@[expose] public noncomputable def ds15 : Program := chunksCode (SegChunks.allChunks g15)
 
 public theorem flintQqbarCode_eq_flatten :
     flintQqbarArm64Cert.code =

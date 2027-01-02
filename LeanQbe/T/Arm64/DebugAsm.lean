@@ -86,6 +86,7 @@ private def scrubDir (fn : Sym) (nonLocal : HashSet Sym) : Directive → Directi
   | .instr i => .instr ⟨i.operation_size, scrubOp fn nonLocal i.operation⟩
   | .label l => .label (scrubSym fn nonLocal l)
   | .byteArray bs => .byteArray bs | .word n e => .word n (scrubConst fn nonLocal e)
+  | .align a p => .align a p | .nop sz => .nop sz | .nops n => .nops n
 
 private def cfiReg : Reg → String
   | .reg x => Print.xreg .W64 x | .SP => "sp"

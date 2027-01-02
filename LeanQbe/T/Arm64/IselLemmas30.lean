@@ -15,7 +15,7 @@ public section
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 private theorem armImm12_toNat_lt {n : Nat} {c : BitVec n} {ei : ExtOrImmReg}
     (h : armImm12? c = some ei) : c.toNat < 16777216 := by

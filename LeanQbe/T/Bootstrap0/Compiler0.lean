@@ -27,6 +27,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open Kraken.X64
 
 /-- Proof lemma allowing `UInt32` fuel decrement without runtime `Nat` overhead. -/
 theorem u32Sub1Lt0 (n : UInt32) (h : n ≠ 0) : (n - 1).toNat < n.toNat := by

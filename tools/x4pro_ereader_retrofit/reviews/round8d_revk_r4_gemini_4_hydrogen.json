@@ -1,0 +1,35 @@
+{
+  "reviewer": "R4",
+  "model": "hydrogen-l-tf-high",
+  "round": "8d_revk",
+  "board1_verdict": "CONDITIONAL_PASS",
+  "board2_verdict": "CONDITIONAL_PASS",
+  "drivers_and_proofs_verdict": "PASS",
+  "overall_verdict": "CONDITIONAL_PASS",
+  "critical_count": 0,
+  "high_count": 0,
+  "medium_count": 0,
+  "low_count": 0,
+  "closed_round8c_findings": [
+    {
+      "id": "R1R8c-H1 / R2K8c-M1 / R3-8C-M1 / R5-8C-M01",
+      "status": "CLOSED",
+      "detail": "Verified PCAL6416A P1_3 (SD_CD_N) sleep pull-down fix across fw/ttihp27a/ttink_x4p_reve_prod_fw.c:2697-2776 and ttink_x4p_reve_fw.c:1273-1350: PULL_EN1 (0x47) stays permanently 0x0Fu (zero PULL_EN1=0x07 writes), sleep masks P1_3 in INT_MASK1 (0x88u Wi-Fi OFF / 0x08u Wi-Fi ON), sets PULL_SEL1 (0x49)=0x07u (100 kOhm pull-DOWN on P1_3 -> 0.00 V / 0.00 uA DC in both empty-slot and card-inserted states, 0 floating inputs), and wake restores PULL_SEL1=0x0Fu, delays 768 cycles (16.0 us >= 15 us), flushes IN1, and restores INT_MASK1=0x00u. Sandboxed clang rebuilds reproduce ttink_x4p_reve_prod_fw.bin (20,244 B, SHA 3af49a41..., 310 B .text.hot 02af3923...) and ttink_x4p_reve_fw.bin (9,384 B, SHA 572d0220...) bit-for-byte with 0 warnings; tb_ttink_x4p_reve.sv enforces pcal_pull_en1[3]===1'b1 with p13_float_err==0, slp_pd_p13=1, and wake_pu_p13=1 across 4/4 Dec-24 4x2 co-sim runs (live Run A 1,836,377 cyc, empty RTL/GLS diff, Run D 18,595,155 cyc)."
+    },
+    {
+      "id": "R2K8c-L4 / Synced Contracts & Sealed Lean M3b/M6",
+      "status": "CLOSED",
+      "detail": "Verified 8/8 unchanged Round-8c SHAs (both PCBs, Baochip-1x Stage-A/B bins, C5 B1/B2 bins), 33/33 strict read-only C-to-Lean parity, 8/8 contract parity, 24/24 ATE self-test, direct Lean 4 M3b (6/6) + M6 (11/11) <= std3, and 44/44 pinned artifact SHAs across 266/266 Lean theorems."
+    }
+  ],
+  "remaining_checkpoints": [
+    "LAY-22 (Board 1 & Board 2, Pre-Fab/Pre-SMT): Physical 1:1 print of checksheet_1to1.svg, donor flex/IC overlay sign-off, and mandatory post-depaneling flush sanding/routing of the 4 outward <=0.35 mm mouse-bite tabs to 62.80 x 45.50 mm.",
+    "HDI-CAM (Board 1, Pre-Fab): Written fab CAM confirmation of 0.050 mm microvia/buried annular rings across 88 stacked 2+2+2 HDI drills (40 L1-L2, 35 L2-L3, 13 L3-L4) under U1 and IPC-TM-650 2.6.26 / IPC-6012 IST coupon qualification.",
+    "IPC-D-356A A01/A02 (Board 1 & Board 2, Pre-Fab E-Test): Confirm A01=top / A02=bottom surface-access code convention with the bare-board flying-probe / E-test house prior to fixture generation.",
+    "U_TT-SDF (Board 2 TTIHP27a Silicon, Pre-Tapeout): Generate post-DRT slow/typ/fast .sdf timing files for the Dec-24 4x2 V1_C5_NO6 657-latch netlist (tt_um_tv0bio_harvard) and run full back-annotated timing GLS (Runs B/C currently run -DFUNCTIONAL unit-delay GLS).",
+    "PROD-KEY (Board 1 Security, Pre-MP): Transition Stage-A outer boot1 signing off engineering Slot 3 developer::PUB (1c9beae3...58bb) via Baochip OEM countersigning/revocation (BAO_STAGE_A_SIGN_KEY_FILE) + external offline HSM signing for x4p1 (BAO_STAGE_B_SIGN_KEY_FILE) and program one-way RRAM anti-rollback before MP.",
+    "C5-ESPTOOL, D1-D7 & DVT Bench (Pre-EVT/DVT): Validate the 0xE9 (chip_id=0x0017) ESP32-C5 flash bundles via native esptool.py on hardware (esptool_cli_verified=false), confirm andreser signoff on the 7 held D1-D7 deferrals in docs/TESTING_PLAN.md, run physical bench ATE (ate_runner.py), and VNA-tune DNP RF pi-match shunts."
+  ],
+  "findings": [],
+  "summary": "Independent Round-8d (8d_revk) surgical delta signoff confirms ZERO defects (0 CRITICAL, 0 HIGH, 0 MEDIUM, 0 LOW) with clean closure of R1R8c-H1 / R2K8c-M1 / R3-8C-M1 / R5-8C-M01 and R2K8c-L4. Both Board 1 (6ea0170a...) and Board 2 (e7d0861a...) hardware/CAM artifacts, Baochip-1x bins (795a9ffe..., d904d281...), ESP32-C5 bins (e4b0eb7d..., 73fc8dd4...), and 4 publication PDFs remain 100% byte-identical to Round-8c. ttink_x4p_reve_prod_fw.c and ttink_x4p_reve_fw.c keep PCAL_REG_PULL_EN1 permanently 0x0Fu, mask P1_3 via INT_MASK1 (0x88u/0x08u) and set PULL_SEL1=0x07u (100 kOhm pull-DOWN on P1_3) before WFE sleep, and restore PULL_SEL1=0x0Fu + 768-cycle (16.0 us) settle + IN1 flush + INT_MASK1=0x00u on wake. Sandboxed TTIHP27a rebuilds reproduce ttink_x4p_reve_prod_fw.bin (20,244 B, 3af49a41..., bit-exact 310 B .text.hot 02af3923...) and ttink_x4p_reve_fw.bin (9,384 B, 572d0220...) with 0 warnings; live sim_reve_rtl_vl Run A (1,836,377 cyc, slp_pd_p13=1, wake_pu_p13=1, p13_float_err=0, silent_c5_sleep_ok=1), empty RTL/GLS diff, and Run D (18,595,155 cyc) all pass 4/4. Read-only parity (33/33), contract parity (8/8), ATE self-test (24/24), Lean 4 M3b (6/6) + M6 (11/11) <= std3, and 44/44 pinned SHAs across 266/266 Lean theorems all pass. Verdict: CONDITIONAL_PASS (B1=CONDITIONAL_PASS, B2=CONDITIONAL_PASS, DRV=PASS) pending standard physical pre-fab/pre-tapeout/pre-MP/DVT checkpoints."
+}

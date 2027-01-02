@@ -8,6 +8,8 @@ public import Kraken.X64.Semantics
 
 set_option autoImplicit false
 
+namespace Kraken.X64
+
 @[expose] public section
 
 namespace Reg64s
@@ -70,3 +72,7 @@ end Reg64s
   simp only [BitVec.ofInt_toInt]
   congr 1
   exact BitVec.extractLsb'_eq_self
+
+end
+
+end Kraken.X64

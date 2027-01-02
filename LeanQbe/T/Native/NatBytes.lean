@@ -276,12 +276,19 @@ public theorem getByte_encodeBytes (bs : List UInt8) (i : Nat) (hi : i < bs.leng
 
 /-! ## 2. Portable `O(N log N)` Pure-Lean `ByteArray` <-> `Nat` Extraction (Verified) -/
 
-/-- Divide-and-conquer little-endian `ByteArray` slice encoder (portable across x86-64/AArch64). -/
+/-- Read `k` little-endian bytes from `ba` at `off` into a 64-bit word (`k ≤ 8`),
+accumulating into `acc`. -/
+@[expose] public def readSmallWord (ba : ByteArray) (off : Nat) : Nat → UInt64 → UInt64
+  | 0, acc => acc
+  | k + 1, acc => readSmallWord ba off k ((acc <<< 8) ||| (ba.get! (off + k)).toUInt64)
+
+/-- Divide-and-conquer little-endian `ByteArray` slice encoder with 64-bit word leaves
+(portable across x86-64/AArch64). -/
 @[expose] public def littleEndianRange (ba : ByteArray) (off len : Nat) : Nat :=
   if len = 0 then
     0
-  else if len = 1 then
-    (ba.get! off).toNat
+  else if len ≤ 8 then
+    (readSmallWord ba off len 0).toNat
   else
     let mid := len / 2
     let lo := littleEndianRange ba off mid
@@ -323,6 +330,65 @@ decreasing_by
   let len := byteLen n
   decodeIntoBytes n len (ByteArray.emptyWithCapacity len)
 
+private theorem u64_shiftLeft8_lor_u8 (acc : UInt64) (b : UInt8)
+    (h : acc.toNat < 2 ^ 56) :
+    ((acc <<< 8) ||| b.toUInt64).toNat = acc.toNat * 256 + b.toNat := by
+  have hb : b.toNat < 256 := b.toFin.isLt
+  have hsh : (acc <<< 8).toNat = acc.toNat <<< 8 := by
+    rw [UInt64.toNat_shiftLeft]
+    change (acc.toNat <<< 8) % 2 ^ 64 = acc.toNat <<< 8
+    rw [Nat.shiftLeft_eq]
+    exact Nat.mod_eq_of_lt (by omega)
+  rw [UInt64.toNat_or, hsh, UInt8.toNat_toUInt64]
+  rw [← Nat.shiftLeft_add_eq_or_of_lt hb, Nat.shiftLeft_eq]
+
+private theorem readSmallWord_toNat (ba : ByteArray) (off k : Nat) (acc : UInt64)
+    (hk : k ≤ 8) (hle : off + k ≤ ba.size) (hacc : acc.toNat < 2 ^ (8 * (8 - k))) :
+    (readSmallWord ba off k acc).toNat =
+      littleEndian ((ba.data.toList.drop off).take k) + 2 ^ (8 * k) * acc.toNat := by
+  induction k generalizing acc with
+  | zero =>
+    simp [readSmallWord, littleEndian]
+  | succ k ih =>
+    simp only [readSmallWord]
+    have hacc56 : acc.toNat < 2 ^ 56 := by
+      have hpow : 2 ^ (8 * (8 - (k + 1))) ≤ 2 ^ 56 := Nat.pow_le_pow_right (by decide) (by omega)
+      omega
+    let b := ba.get! (off + k)
+    have hacc' : ((acc <<< 8) ||| b.toUInt64).toNat = acc.toNat * 256 + b.toNat :=
+      u64_shiftLeft8_lor_u8 acc b hacc56
+    have hacc'_lt : ((acc <<< 8) ||| b.toUInt64).toNat < 2 ^ (8 * (8 - k)) := by
+      rw [hacc']
+      have hb : b.toNat < 256 := b.toFin.isLt
+      have hexp : 8 * (8 - k) = 8 * (8 - (k + 1)) + 8 := by omega
+      rw [hexp, Nat.pow_add]
+      omega
+    rw [ih ((acc <<< 8) ||| b.toUInt64) (by omega) (by omega) hacc'_lt, hacc']
+    have hlt : off + k < ba.size := by omega
+    have hlen : off + k < ba.data.toList.length := hlt
+    have hget : b = ba.data.toList[off + k]'hlen := by
+      change ba.data[off + k]! = _
+      rw [getElem!_pos ba.data (off + k) hlt]
+      rfl
+    have htake : (ba.data.toList.drop off).take (k + 1) =
+        (ba.data.toList.drop off).take k ++ [b] := by
+      calc (ba.data.toList.drop off).take (k + 1)
+          = (ba.data.toList.drop off).take k ++
+              ((ba.data.toList.drop off).drop k).take 1 := List.take_add
+        _ = (ba.data.toList.drop off).take k ++
+              (ba.data.toList.drop (off + k)).take 1 := by
+            rw [List.drop_drop, Nat.add_comm off k]
+        _ = (ba.data.toList.drop off).take k ++ [b] := by
+            rw [List.drop_eq_getElem_cons hlen, hget]; simp
+    have hlen_lo : ((ba.data.toList.drop off).take k).length = k := by
+      rw [List.length_take, List.length_drop]
+      have : ba.data.toList.length = ba.size := rfl
+      omega
+    rw [htake, littleEndian_append, hlen_lo, pow2_8_succ]
+    simp only [littleEndian, Nat.mul_zero, Nat.add_zero]
+    rw [Nat.mul_add, Nat.mul_comm acc.toNat 256, ← Nat.mul_assoc, Nat.mul_comm (2 ^ (8 * k)) 256]
+    omega
+
 private theorem littleEndianRange_eq (ba : ByteArray) (len off : Nat)
     (hle : off + len ≤ ba.size) :
     littleEndianRange ba off len =
@@ -331,19 +397,12 @@ private theorem littleEndianRange_eq (ba : ByteArray) (len off : Nat)
   by_cases h0 : len = 0
   · subst h0; simp [littleEndian]
   · simp only [h0, ↓reduceIte]
-    by_cases h1 : len = 1
-    · subst h1
-      simp only [↓reduceIte]
-      have hlt : off < ba.size := by omega
-      have hlen : off < ba.data.toList.length := hlt
-      have hdrop : (ba.data.toList.drop off).take 1 = [ba.data.toList[off]'hlen] := by
-        rw [List.drop_eq_getElem_cons hlen]; simp
-      have hget : ba.get! off = ba.data.toList[off]'hlen := by
-        change ba.data[off]! = _
-        rw [getElem!_pos ba.data off hlt]
-        rfl
-      simp [hdrop, hget, littleEndian]
-    · simp only [h1, ↓reduceIte]
+    by_cases h8 : len ≤ 8
+    · simp only [h8, ↓reduceIte]
+      have h0lt : (0 : UInt64).toNat < 2 ^ (8 * (8 - len)) := by
+        simpa using Nat.two_pow_pos (8 * (8 - len))
+      simpa using readSmallWord_toNat ba off len 0 h8 hle h0lt
+    · simp only [h8, ↓reduceIte]
       let mid := len / 2
       have hlo := littleEndianRange_eq ba mid off (by omega)
       have hhi := littleEndianRange_eq ba (len - mid) (off + mid) (by omega)

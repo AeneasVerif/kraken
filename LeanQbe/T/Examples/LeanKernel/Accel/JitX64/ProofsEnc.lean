@@ -32,6 +32,7 @@ namespace LeanQbe.T.Examples.LeanKernel.Accel.JitX64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.Native
 open LeanQbe.T.Examples.LeanKernel.Accel
+open Kraken.X64
 
 public section
 

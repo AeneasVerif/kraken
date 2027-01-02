@@ -29,6 +29,7 @@ public section
 namespace LeanQbe.T.Amd64.AriscaCertWasmGuest
 
 open Std Std.ExtHashMap
+open Kraken.X64
 open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.BenchmarkCertKit LeanQbe.T.Amd64
 open LeanQbe.T.Amd64.AriscaCertWasmFull
@@ -113,7 +114,7 @@ private theorem guestX64_fn309_ne_nil :
   simp [h] at hl
 
 theorem guestX64_entry_bound_val :
-    guestX64CertScc.bound "arisca_wasm_solve_aig" = 6352 := by
+    guestX64CertScc.bound "arisca_wasm_solve_aig" = 6272 := by
   have hg7 : AriscaCertWasmGuestG7.seg ∈ guestX64Segs := by
     dsimp only [guestX64Segs, guestX64Groups, List.map, GuestGroup.seg,
       AriscaCertWasmGuestG7.group]

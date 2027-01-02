@@ -835,7 +835,7 @@ public theorem ringExecCallSpec :
 @[expose] public def c0RingFi6Pre (_opsBytes workBytes : List UInt8) (outCap : Nat) : Prop :=
   568 ≤ workBytes.length ∧ 16 ≤ outCap
 
-public def c0RingFi6Post (opsBytes workBytes : List UInt8) (_outCap : Nat)
+@[expose] public def c0RingFi6Post (opsBytes workBytes : List UInt8) (_outCap : Nat)
     (rc : BitVec 64) (m' : Mem 64) : Prop :=
   let res := execRingModel opsBytes
   rc = res.1 ∧

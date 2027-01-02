@@ -72,14 +72,18 @@ quartz_struct! ICacheHarvardIn where
   dAddr         : BitVec 24
   dWdata        : BitVec 32
   dWstrb        : BitVec 4
+  dXferSize     : BitVec 2
   -- Configuration & kill-switches
-  icacheMode    : BitVec 2
-  icacheFreeze  : BitVec 1
-  prefetchEn    : BitVec 1
-  abortPref     : BitVec 1
-  rawSpiBusy    : BitVec 1
+  icacheMode     : BitVec 2
+  icacheFreeze   : BitVec 1
+  prefetchEn     : BitVec 1
+  abortPref      : BitVec 1
+  earlyRestartEn : BitVec 1
+  rawSpiBusy     : BitVec 1
   -- Unified QSPI burst engine interface (`5`-bit word idx covers 32-word I$ refill)
   qspiReady     : BitVec 1
+  qspiStreamHold : BitVec 1
+  qspiStreamHit  : BitVec 1
   qspiWordValid : BitVec 1
   qspiWordIdx   : BitVec 5
   qspiWordData  : BitVec 32
@@ -87,19 +91,26 @@ quartz_struct! ICacheHarvardIn where
   -- SRAM readback data (`RM_IHPSG13_1P_256x32.A_DOUT`)
   sramDout      : BitVec 32
 
--- Unified Split-1K I-Cache / 512B D-TCM Controller state (`70` Pure-FFs, zero padding; R6).
+-- Unified Split-1K I-Cache / 512B D-TCM Controller state (`80` Pure-FFs, zero padding;
+-- Variant A4: Word-0 Non-Aborting Early-Restart + `QSPI_CFG[13]` Toggle — deletes `fillLo[4:0]`
+-- (`-5` FFs vs P9), always fills full 32-word `[0..31]` lines from word 0, commits `icValid = 1`
+-- unconditionally on every completed refill, and gates early-restart via `earlyRestartEn`).
 -- `ccState`: `0 = IDLE`, `1 = REFILL_I`, `2 = PSRAM_RD`, `3 = PREF_I`.
 quartz_struct! ICacheHarvardState where
-  ccState    : BitVec 2
-  ccLineIdx  : BitVec 2
-  ccTag      : BitVec 12
-  prefPend   : BitVec 1
-  prefAbortQ : BitVec 1
-  icValid    : BitVec 4
-  icTag0     : BitVec 12
-  icTag1     : BitVec 12
-  icTag2     : BitVec 12
-  icTag3     : BitVec 12
+  ccState       : BitVec 2
+  ccLineIdx     : BitVec 2
+  ccTag         : BitVec 12
+  prefPend      : BitVec 1
+  prefAbortQ    : BitVec 1
+  icValid       : BitVec 4
+  icTag0        : BitVec 12
+  icTag1        : BitVec 12
+  icTag2        : BitVec 12
+  icTag3        : BitVec 12
+  fillHi        : BitVec 6
+  earlyActive   : BitVec 1
+  lastPrefIdx   : BitVec 2
+  lastPrefValid : BitVec 1
 
 -- Unified Split-1K I-Cache / 512B D-TCM Controller output bundle (`183` bits, zero padding).
 quartz_struct! ICacheHarvardOut where
@@ -138,16 +149,20 @@ end
 /-! ## 2. Reset State & Helper Combinators -/
 
 def icacheHarvardReset : ICacheHarvardState where
-  ccState    := 0#2
-  ccLineIdx  := 0#2
-  ccTag      := 0#12
-  prefPend   := 0#1
-  prefAbortQ := 0#1
-  icValid    := 0#4
-  icTag0     := 0#12
-  icTag1     := 0#12
-  icTag2     := 0#12
-  icTag3     := 0#12
+  ccState       := 0#2
+  ccLineIdx     := 0#2
+  ccTag         := 0#12
+  prefPend      := 0#1
+  prefAbortQ    := 0#1
+  icValid       := 0#4
+  icTag0        := 0#12
+  icTag1        := 0#12
+  icTag2        := 0#12
+  icTag3        := 0#12
+  fillHi        := 0#6
+  earlyActive   := 0#1
+  lastPrefIdx   := 0#2
+  lastPrefValid := 0#1
 
 /-- Extract the foundry `IhpSram1pFullPins 8 32` bundle from `ICacheHarvardOut`. -/
 def ICacheHarvardOut.toSramFullPins (o : ICacheHarvardOut) : IhpSram1pFullPins 8 32 where
@@ -192,7 +207,7 @@ def qICacheHarvard {var fn} :
       let nextIdx := nextLine14[1:0]
       let nextTag := nextLine14[13:2]
       let icBypass := inp.icacheFreeze
-      let useNextLu := isRefillI && inp.qspiRespDone && (!icBypass)
+      let useNextLu := isRefillI && (!st.prefAbortQ) && inp.qspiRespDone && (!icBypass)
       let luIdx := if useNextLu then nextIdx else ifIdx
       let luTag := if useNextLu then nextTag else ifTag
       let luSelTag :=
@@ -208,22 +223,53 @@ def qICacheHarvard {var fn} :
       let luTagHit := luSelVal && (luSelTag == luTag)
       let isNormalCache := inp.icacheMode == 0#2
       let icTcmMode := !isNormalCache
-      let ifHit := icTcmMode || luTagHit
-      -- Strictly non-speculative demand miss (`ifSpec = 1` NEVER starts QSPI or aborts prefetch!)
+      -- Variant A4: Word-0 Non-Aborting Early-Restart gated by `QSPI_CFG[13]` (`earlyRestartEn`)!
+      --   * Completed lines (`icValid[0..3]`) are ALWAYS 100% full `[0..31]` lines.
+      --   * When `earlyRestartEn == 0` (reset default): pure deterministic blocking word-0 fill.
+      --   * When `earlyRestartEn == 1` (SW opt-in): resumes as soon as `ifWordOff < fillHi` while
+      --     words `[0..ifWordOff-1]` are already resident in SRAM (backward intra-line loops hit!).
+      let prefLineMatch := (ifIdx == st.ccLineIdx) && (ifTag == st.ccTag)
+      let partHit :=
+        inp.earlyRestartEn && isNormalCache && st.earlyActive && (!st.prefAbortQ) &&
+        prefLineMatch && ((0#1 ++ ifWordOff) < st.fillHi)
+      let ifWordHit := (luTagHit && (!useNextLu)) || partHit
+      let ifHit := icTcmMode || ifWordHit
+      -- Strictly non-speculative demand miss (`ifSpec = 1` NEVER starts QSPI or aborts refill!)
       let ifMiss := inp.ifReq && (!inp.ifSpec) && (!ifHit)
+      -- Completed lines are always full `[0..31]`, so `luTagHit` directly indicates L+1 is cached!
       let nextAlreadyHit := luTagHit
       -- Pure 512B D-TCM + Uncached Flash/PSRAM Read + Zero-Copy Posted PSRAM Store
       let dIsExt := inp.dIsPsram || inp.dIsFlash
       let dLocalHit := !dIsExt
       let dExtReq := inp.dReq && dIsExt
       let dPsramStReq := inp.dReq && inp.dIsPsram && inp.dIsStore
-      let dNeedDrain := dExtReq && (!inp.dIsStore) && (!inp.qspiReady)
+      let dNeedDrain := dExtReq && (!inp.dIsStore) && (!inp.qspiReady) && (!inp.qspiStreamHit)
       let dMiss := dExtReq && (!inp.dIsStore)
-      -- Prefetch eligibility, demand-hit promotion, and clean R6 abort triggers
+      -- Prefetch eligibility, demand-hit promotion, Continuous Prefetch-on-Prefetch-Hit, & abort
       let prefAllowed := isNormalCache && (!inp.icacheFreeze) && inp.prefetchEn
-      let prefStopCommon :=
-        inp.fenceI || inp.rawSpiBusy || inp.abortPref || dExtReq || (!prefAllowed)
-      let prefLineMatch := (ifIdx == st.ccLineIdx) && (ifTag == st.ccTag)
+      let commonStop := inp.fenceI || inp.rawSpiBusy || inp.abortPref || dExtReq
+      let prefStopCommon := commonStop || (!prefAllowed)
+      -- Check `L + 2` (`ifLine14 + 1`) off-critical for one-shot Continuous
+      -- Prefetch-on-Prefetch-Hit!
+      let nextIfLine14 := ifLine14 + 1#14
+      let nextIfIdx := nextIfLine14[1:0]
+      let nextIfTag := nextIfLine14[13:2]
+      let n2SelTag :=
+        if nextIfIdx == 0#2 then st.icTag0
+        else if nextIfIdx == 1#2 then st.icTag1
+        else if nextIfIdx == 2#2 then st.icTag2
+        else st.icTag3
+      let n2SelVal :=
+        if nextIfIdx == 0#2 then st.icValid[0]
+        else if nextIfIdx == 1#2 then st.icValid[1]
+        else if nextIfIdx == 2#2 then st.icValid[2]
+        else st.icValid[3]
+      let nextIfAlreadyHit := n2SelVal && (n2SelTag == nextIfTag)
+      let hitLastPref :=
+        isIdle && st.lastPrefValid && (!st.prefAbortQ) &&
+        inp.ifReq && (!inp.ifSpec) && ifWordHit && (ifIdx == st.lastPrefIdx)
+      let schedulePrefOnHit :=
+        hitLastPref && (!prefStopCommon) && (!st.prefPend) && (!nextIfAlreadyHit)
       let prefPromote :=
         isPrefI && (!st.prefAbortQ) && ifMiss && prefLineMatch &&
         (!inp.fenceI) && (!inp.icacheFreeze) && isNormalCache
@@ -233,33 +279,46 @@ def qICacheHarvard {var fn} :
       let prefAbortNow :=
         isPrefI && (!st.prefAbortQ) &&
         (inp.fenceI || ((!inp.qspiRespDone) && prefCancel && (!prefPromote)))
-      -- QSPI launch arbitration (demand > posted > pending prefetch; never during abort!)
+      -- Variant A4 Non-Aborting Early-Restart: ZERO aborts on `ifMiss`, `dExtReq`, `rawSpi`, or
+      -- `abortPref`! Only `fenceI`, `icBypass`, or `!isNormalCache` abort an active `REFILL_I`.
+      let earlyAbortNow :=
+        isRefillI && st.earlyActive && (!st.prefAbortQ) &&
+        (inp.fenceI || ((!inp.qspiRespDone) && (icBypass || (!isNormalCache))))
+      let anyAbortNow := prefAbortNow || earlyAbortNow
+      -- QSPI launch arbitration (demand > posted > pending prefetch; plus zero-header STREAM_HOLD!)
       let canLaunch := isIdle && (!st.prefAbortQ) && inp.qspiReady && (!inp.fenceI) &&
         (!inp.rawSpiBusy)
-      let startDemandI := canLaunch && ifMiss && (!dNeedDrain)
-      let startDemandD := canLaunch && (!ifMiss) && dMiss && (!dNeedDrain)
-      let startPosted := canLaunch && (!ifMiss) && dPsramStReq
+      -- M19_MUTEX_IF_D: `canLaunch` already requires `qspiReady=1` (`dNeedDrain=0`), and in
+      -- `SocHarvard` `ifDemandReq` (`isFetch`) & `dReqNow` (`memPhase`) are 100% mutually
+      -- exclusive!
+      let startDemandI := canLaunch && ifMiss
+      let startStreamD :=
+        isIdle && (!st.prefAbortQ) && inp.qspiStreamHold && inp.qspiStreamHit &&
+        (!inp.fenceI) && (!inp.rawSpiBusy) && (!inp.abortPref) && (!ifMiss) && dMiss
+      let startDemandD := (canLaunch && dMiss) || startStreamD
+      let startPosted := canLaunch && dPsramStReq
       let startPrefI :=
         canLaunch && st.prefPend && (!prefStopCommon) && (!ifMiss) && (!ifHitVictim)
-      -- Refill & prefetch completion guards (strictly NEVER validate on freeze, TCM, FENCE.I,
-      -- or aborted prefetch!)
-      let icRefillDone :=
-        (isRefillI || (isPrefI && (!st.prefAbortQ))) && inp.qspiRespDone && (!inp.fenceI)
-      let icCommitLine := icRefillDone && (!inp.icacheFreeze) && isNormalCache
-      -- Schedule next-line prefetch ONLY on demand-miss fill completion (uses shared `luTagHit`!)
+      let streamNeedDrain :=
+        isIdle && (!st.prefAbortQ) && inp.qspiStreamHold && (!startStreamD) &&
+        (inp.fenceI || inp.rawSpiBusy || inp.abortPref || ifMiss || dExtReq ||
+         (st.prefPend && (!prefStopCommon) && (!ifHitVictim)))
+      -- Schedule next-line prefetch ONLY on full-line demand-miss completion or one-shot prefetch
+      -- hit!
       let schedulePref :=
-        useNextLu && (!st.prefAbortQ) && (!prefStopCommon) && (!nextAlreadyHit)
+        (useNextLu && (!prefStopCommon) && (!nextAlreadyHit)) || schedulePrefOnHit
       -- Unified single-port SRAM Port-A arbiter (`A_MEN = clkEn`, `A_DLY = 1`, BIST = 0)
       -- Keep `refillSramWr` purely registered-state/QSPI/fenceI (ZERO `memAddr`/`ifHit` path!)
       -- so Pass 1B `FastAddr` (`sramAddr`/`sramWen`/`sramBm`) retains >170 MHz Slow SRAM timing!
       let refillSramWr :=
-        (isRefillI || (isPrefI && (!st.prefAbortQ) && isNormalCache)) &&
+        ((isRefillI || (isPrefI && isNormalCache)) && (!st.prefAbortQ)) &&
         (!icBypass) && inp.qspiWordValid && (!inp.fenceI)
       let dSramAcc := inp.dReq && dLocalHit && (!refillSramWr)
       let dSramWr := dSramAcc && inp.dIsStore
       let dSramRd := dSramAcc && (!inp.dIsStore)
       let ifSramRd :=
-        inp.ifReq && ifHit && (!refillSramWr) && (!dSramAcc) && (!inp.fenceI) && (!isRefillI)
+        inp.ifReq && ifHit && (!refillSramWr) && (!dSramAcc) && (!inp.fenceI) &&
+        (!(isRefillI && icBypass))
       let sramWen := inp.rstN && (refillSramWr || dSramWr)
       let sramRen := inp.rstN && (dSramRd || ifSramRd)
       -- FastAddr split SRAM word-address path (`1b` bank + `2b` line + `5b` word = `8b`)
@@ -283,18 +342,29 @@ def qICacheHarvard {var fn} :
       let bmByte2 := if refillSramWr || inp.dWstrb[2] then 0xFF#8 else 0x00#8
       let bmByte3 := if refillSramWr || inp.dWstrb[3] then 0xFF#8 else 0x00#8
       let sramBm  := ((bmByte3 ++ bmByte2) ++ bmByte1) ++ bmByte0
-      -- I-Cache tag & valid bit updates (shared 2-to-4 slot decode; invalidate victim on first
-      -- refill word write, validate strictly on full 32-word commit; pinned when frozen)
+      -- I-Cache tag & valid updates: commit ONLY full `[0..31]` lines into `(icValid, icTag0..3)`
+      -- (preserves `st.ccTag` -> `icTag[slot]` latch ICGs AND eliminates ALL `icValidLo0..3`
+      -- muxes!)
       let slot0 := st.ccLineIdx == 0#2
       let slot1 := st.ccLineIdx == 1#2
       let slot2 := st.ccLineIdx == 2#2
       let slot3 := st.ccLineIdx == 3#2
       let icMaskBit := (((slot3 ++ slot2) ++ slot1) ++ slot0)
+      let ifSlot0 := ifIdx == 0#2
+      let ifSlot1 := ifIdx == 1#2
+      let ifSlot2 := ifIdx == 2#2
+      let ifSlot3 := ifIdx == 3#2
+      let ifMaskBit := (((ifSlot3 ++ ifSlot2) ++ ifSlot1) ++ ifSlot0)
+      let launchNormalI := startDemandI && (!icBypass) && isNormalCache
+      let icCommitLine :=
+        (isRefillI || isPrefI) && (!st.prefAbortQ) && inp.qspiRespDone &&
+        (!inp.fenceI) && (!icBypass) && isNormalCache
       let icValidN :=
         if !inp.rstN then 0#4
         else if inp.fenceI then 0#4
         else if icCommitLine then (st.icValid ||| icMaskBit)
-        else if refillSramWr then (st.icValid &&& (~~~icMaskBit))
+        else if (!icBypass) && (refillSramWr || prefPromote) then (st.icValid &&& (~~~icMaskBit))
+        else if launchNormalI then (st.icValid &&& (~~~ifMaskBit))
         else st.icValid
       let icTag0N :=
         if !inp.rstN then 0#12
@@ -312,6 +382,11 @@ def qICacheHarvard {var fn} :
         if !inp.rstN then 0#12
         else if icCommitLine && slot3 then st.ccTag
         else st.icTag3
+      let fillHiN :=
+        if !inp.rstN then 0#6
+        else if inp.fenceI || launchNormalI || startPrefI then 0#6
+        else if refillSramWr then (st.fillHi + 1#6)
+        else st.fillHi
       -- Next FSM & prefetcher state (`ccLineIdxN`/`ccTagN` reuse `luIdx`/`luTag` with single
       -- enable `ccUpdLine`, preserving the 14-FF clockgate ICG!)
       let ccStateN :=
@@ -322,7 +397,10 @@ def qICacheHarvard {var fn} :
           else if startPrefI then 3#2
           else 0#2
         else if isRefillI then
-          if inp.qspiRespDone then 0#2 else 1#2
+          if st.prefAbortQ then 0#2
+          else if earlyAbortNow then 1#2
+          else if inp.qspiRespDone then 0#2
+          else 1#2
         else if isRefillD then
           if inp.qspiRespDone then 0#2 else 2#2
         else
@@ -331,13 +409,28 @@ def qICacheHarvard {var fn} :
           else if inp.qspiRespDone then 0#2
           else if prefPromote then 1#2
           else 3#2
+      let earlyActiveN :=
+        if !inp.rstN then 0#1
+        else if inp.fenceI then 0#1
+        else if isIdle then
+          if launchNormalI then inp.earlyRestartEn else 0#1
+        else if isRefillI then
+          if st.prefAbortQ || earlyAbortNow || inp.qspiRespDone then 0#1
+          else st.earlyActive
+        else if isPrefI then
+          if (!st.prefAbortQ) && (!prefAbortNow) && (!inp.qspiRespDone) && prefPromote then
+            inp.earlyRestartEn
+          else 0#1
+        else 0#1
       let ccUpdLine := startDemandI || schedulePref
       let ccLineIdxN :=
         if !inp.rstN then 0#2
+        else if schedulePrefOnHit then nextIfIdx
         else if ccUpdLine then luIdx
         else st.ccLineIdx
       let ccTagN :=
         if !inp.rstN then 0#12
+        else if schedulePrefOnHit then nextIfTag
         else if ccUpdLine then luTag
         else st.ccTag
       let prefPendClear :=
@@ -347,12 +440,23 @@ def qICacheHarvard {var fn} :
         else if schedulePref then 1#1
         else if prefPendClear then 0#1
         else st.prefPend
-      let prefAbortQN := inp.rstN && prefAbortNow
-      -- Zero-copy posted PSRAM store & 1-word uncached Flash/PSRAM read (T4: Flash strictly RO!)
+      let prefAbortQN := inp.rstN && anyAbortNow
+      let lastPrefClear :=
+        (!inp.rstN) || inp.fenceI || (!prefAllowed) || startDemandI ||
+        prefAbortNow || prefPromote || hitLastPref
+      let lastPrefValidN :=
+        if lastPrefClear then 0#1
+        else if startPrefI then 1#1
+        else st.lastPrefValid
+      let lastPrefIdxN :=
+        if !inp.rstN then 0#2
+        else if startPrefI then st.ccLineIdx
+        else st.lastPrefIdx
+      -- Zero-copy posted PSRAM store & byte-accurate Flash/PSRAM read (T4: Flash strictly RO!)
       let postedStall := dPsramStReq && (!startPosted)
       let startAnyI := startDemandI || startPrefI
       let qspiStart := inp.rstN && (startAnyI || startDemandD || startPosted)
-      let qspiAbort := inp.rstN && st.prefAbortQ
+      let qspiAbort := inp.rstN && (st.prefAbortQ || streamNeedDrain)
       let qspiIsPsram := (startDemandD && (!inp.dIsFlash)) || startPosted
       let qspiIsStore := startPosted
       let qspiBurstWords :=
@@ -361,24 +465,27 @@ def qICacheHarvard {var fn} :
         if inp.dWstrb == 0xF#4 then 2#2
         else if (inp.dWstrb == 0x3#4) || (inp.dWstrb == 0xC#4) then 1#2
         else 0#2
-      let qspiXferSize := if startPosted then dStXferSize else 2#2
+      let qspiXferSize :=
+        if startPosted then dStXferSize
+        else if startDemandD then inp.dXferSize
+        else 2#2
       let iAddrLine := if startPrefI then curLine14 else ifLine14
       let iAddrWord := if startDemandI && icBypass then ifWordOff else 0#5
       let qspiAddr :=
         if startAnyI then (((0#3 ++ iAddrLine) ++ iAddrWord) ++ 0#2)
-        else if startDemandD then (inp.dAddr[23:2] ++ 0#2)
         else inp.dAddr
       let ifUncachedDone := isRefillI && icBypass && inp.qspiRespDone && (!inp.fenceI)
       let dUncachedDone := isRefillD && inp.qspiRespDone && (!inp.fenceI)
       let stallReq :=
         inp.rstN && ((ifMiss && (!ifUncachedDone)) || (dMiss && (!dUncachedDone)) || dNeedDrain ||
-                     postedStall || (isRefillI && (!ifUncachedDone)) ||
+                     postedStall || (isRefillI && (!st.earlyActive) && (!ifUncachedDone)) ||
                      (isRefillD && (!dUncachedDone)))
       let nxt : ICacheHarvardState.qtype :=
         { ccState := ccStateN, ccLineIdx := ccLineIdxN, ccTag := ccTagN
         , prefPend := prefPendN, prefAbortQ := prefAbortQN
         , icValid := icValidN, icTag0 := icTag0N, icTag1 := icTag1N, icTag2 := icTag2N
-        , icTag3 := icTag3N }
+        , icTag3 := icTag3N, fillHi := fillHiN, earlyActive := earlyActiveN
+        , lastPrefIdx := lastPrefIdxN, lastPrefValid := lastPrefValidN }
       let out : ICacheHarvardOut.qtype :=
         { ifHit := ifHit || ifUncachedDone, dHit := dLocalHit || dUncachedDone
         , stallReq := stallReq, postedDrain := dNeedDrain
@@ -406,12 +513,12 @@ public section
 /-! ## 4. Machine-Checked Foundry Pin, Coherence, Freeze, FastAddr & Prefetch Proofs (`<= std3`) -/
 
 theorem icacheHarvard_sizes :
-    ICacheHarvardIn.qtype.size = 166 ∧ ICacheHarvardIn.qtype.hasNoPadding = true ∧
-    ICacheHarvardState.qtype.size = 70 ∧ ICacheHarvardState.qtype.hasNoPadding = true ∧
+    ICacheHarvardIn.qtype.size = 171 ∧ ICacheHarvardIn.qtype.hasNoPadding = true ∧
+    ICacheHarvardState.qtype.size = 80 ∧ ICacheHarvardState.qtype.hasNoPadding = true ∧
     ICacheHarvardOut.qtype.size = 183 ∧ ICacheHarvardOut.qtype.hasNoPadding = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-set_option maxRecDepth 2048 in
+set_option maxRecDepth 4096 in
 theorem qICacheHarvard_wf :
     QFns.Wf (fun var fn => qICacheHarvard (var := var) (fn := fn)) :=
   QFns.wf_of_roundtrip _ (fun _ _ => rfl)
@@ -476,10 +583,10 @@ background prefetches. -/
 theorem icacheHarvard_flash_always_read_only (st : ICacheHarvardState) (inp : ICacheHarvardIn) :
     let (_, out) := icacheHarvardStep st inp
     out.qspiIsPsram = 0#1 → out.qspiIsStore = 0#1 := by
-  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3⟩
+  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3, fh, ea, lpi, lpv⟩
   rcases inp with
-    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, icm, icf, pfe, abp, rsb,
-     qr, qwv, qwi, qwd, qrd, sd⟩
+    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, dxs, icm, icf, pfe, abp, ere, rsb,
+     qr, qsh, qsht, qwv, qwi, qwd, qrd, sd⟩
   dsimp only [icacheHarvardStep, qICacheHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
     QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
     ICacheHarvardOut.ofQ, ICacheHarvardOut.qtype, QType.default, QType.defaultStruct,
@@ -489,17 +596,19 @@ theorem icacheHarvard_flash_always_read_only (st : ICacheHarvardState) (inp : IC
   exact hor _ _ h
 
 /-- **Reset Safety (`<= std3`):** active-low `rstN = 0#1` clears `icValid`, `ccState`, `prefPend`,
-and `prefAbortQ`, and suppresses all SRAM writes/reads and QSPI starts/aborts. -/
+`prefAbortQ`, `earlyActive`, and `fillHi`,
+  and suppresses all SRAM writes/reads and QSPI starts/aborts. -/
 theorem icacheHarvard_rst_clears_valid (st : ICacheHarvardState) (inp : ICacheHarvardIn)
     (hRst : inp.rstN = 0#1) :
     let (nxt, out) := icacheHarvardStep st inp
     nxt.icValid = 0#4 ∧ nxt.ccState = 0#2 ∧
     out.sramWen = 0#1 ∧ out.sramRen = 0#1 ∧ out.qspiStart = 0#1 ∧
-    out.qspiAbort = 0#1 ∧ nxt.prefPend = 0#1 ∧ nxt.prefAbortQ = 0#1 := by
-  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3⟩
+    out.qspiAbort = 0#1 ∧ nxt.prefPend = 0#1 ∧ nxt.prefAbortQ = 0#1 ∧
+    nxt.earlyActive = 0#1 ∧ nxt.fillHi = 0#6 := by
+  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3, fh, ea, lpi, lpv⟩
   rcases inp with
-    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, icm, icf, pfe, abp, rsb,
-     qr, qwv, qwi, qwd, qrd, sd⟩
+    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, dxs, icm, icf, pfe, abp, ere, rsb,
+     qr, qsh, qsht, qwv, qwi, qwd, qrd, sd⟩
   dsimp only at hRst ⊢; subst hRst
   dsimp only [icacheHarvardStep, qICacheHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
     QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
@@ -509,19 +618,21 @@ theorem icacheHarvard_rst_clears_valid (st : ICacheHarvardState) (inp : ICacheHa
   repeat' constructor
   all_goals first | rfl | trivial
 
-/-- **`FENCE.I` Invalidation & Prefetch Abort (`<= std3`):** `fenceI = 1#1` (`rstN = 1#1`)
-unconditionally invalidates all 4 I-Cache lines (`nxt.icValid = 0#4`), cancels any pending
-prefetch (`nxt.prefPend = 0#1`), and aborts any in-flight prefetch
-(`st.ccState = 3#2 → out.qspiAbort = 1#1 ∨ nxt.prefAbortQ = 1#1`). -/
+/-- **`FENCE.I` Invalidation & Prefetch/Early-Restart Abort (`<= std3`):** `fenceI = 1#1` (`rstN =
+  1#1`)
+unconditionally invalidates all 4 I-Cache lines (`nxt.icValid = 0#4`), clears `earlyActive` and
+`fillHi`, cancels any pending prefetch (`nxt.prefPend = 0#1`), and aborts any in-flight prefetch
+or active early-restart refill! -/
 theorem icacheHarvard_fenceI_aborts_and_invalidates (st : ICacheHarvardState)
     (inp : ICacheHarvardIn) (hRst : inp.rstN = 1#1) (hFi : inp.fenceI = 1#1) :
     let (nxt, out) := icacheHarvardStep st inp
-    nxt.icValid = 0#4 ∧ nxt.prefPend = 0#1 ∧
-    (st.ccState = 3#2 → out.qspiAbort = 1#1 ∨ nxt.prefAbortQ = 1#1) := by
-  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3⟩
+    nxt.icValid = 0#4 ∧ nxt.prefPend = 0#1 ∧ nxt.earlyActive = 0#1 ∧ nxt.fillHi = 0#6 ∧
+    (st.ccState = 3#2 → out.qspiAbort = 1#1 ∨ nxt.prefAbortQ = 1#1) ∧
+    (st.ccState = 1#2 → st.earlyActive = 1#1 → out.qspiAbort = 1#1 ∨ nxt.prefAbortQ = 1#1) := by
+  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3, fh, ea, lpi, lpv⟩
   rcases inp with
-    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, icm, icf, pfe, abp, rsb,
-     qr, qwv, qwi, qwd, qrd, sd⟩
+    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, dxs, icm, icf, pfe, abp, ere, rsb,
+     qr, qsh, qsht, qwv, qwi, qwd, qrd, sd⟩
   dsimp only at hRst hFi ⊢; subst hRst; subst hFi
   dsimp only [icacheHarvardStep, qICacheHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
     QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
@@ -529,11 +640,15 @@ theorem icacheHarvard_fenceI_aborts_and_invalidates (st : ICacheHarvardState)
     QType.default, QType.defaultStruct, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
   simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, bv1_one_and, bv1_and_one,
     bv1_one_or, bv1_zero_or, ↓reduceIte]
-  refine ⟨trivial, trivial, ?_⟩
-  intro hCs; subst hCs
-  rcases bv1_cases pa with rfl | rfl
-  · exact Or.inr rfl
-  · exact Or.inl rfl
+  refine ⟨trivial, trivial, trivial, trivial, ?_, ?_⟩
+  · intro hCs; subst hCs
+    rcases bv1_cases pa with rfl | rfl
+    · exact Or.inr (by simp (config := { ground := true }) only [bv1_one_and, bv1_one_or])
+    · exact Or.inl (by simp (config := { ground := true }) only [bv1_one_or])
+  · intro hCs hEa; subst hCs; subst hEa
+    rcases bv1_cases pa with rfl | rfl
+    · exact Or.inr (by simp (config := { ground := true }) only [bv1_one_and, bv1_or_one])
+    · exact Or.inl (by simp (config := { ground := true }) only [bv1_one_or])
 
 /-- **`FENCE.I` Coherence Invalidation (`<= std3`):** `fenceI = 1#1` clears all 4 I-Cache valid
 bits. -/
@@ -544,23 +659,24 @@ theorem icacheHarvard_fenceI_invalidates_ic (st : ICacheHarvardState) (inp : ICa
   (icacheHarvard_fenceI_aborts_and_invalidates st inp hRst hFi).1
 
 /-- **I-Cache Freeze Pinning (`<= std3`):** when `rstN = 1`, `fenceI = 0`, and `icacheFreeze = 1`,
-`icValid` and all 4 `icTag0..3` entries are unconditionally preserved (zero eviction!). -/
+`icValid` and all 4 `icTag0..3` entries are unconditionally preserved! -/
 theorem icacheHarvard_icacheFreeze_preserves_tags (st : ICacheHarvardState) (inp : ICacheHarvardIn)
     (hRst : inp.rstN = 1#1) (hNoFi : inp.fenceI = 0#1) (hFrz : inp.icacheFreeze = 1#1) :
     let (nxt, _) := icacheHarvardStep st inp
     nxt.icValid = st.icValid ∧
     nxt.icTag0 = st.icTag0 ∧ nxt.icTag1 = st.icTag1 ∧
     nxt.icTag2 = st.icTag2 ∧ nxt.icTag3 = st.icTag3 := by
-  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3⟩
+  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3, fh, ea, lpi, lpv⟩
   rcases inp with
-    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, icm, icf, pfe, abp, rsb,
-     qr, qwv, qwi, qwd, qrd, sd⟩
+    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, dxs, icm, icf, pfe, abp, ere, rsb,
+     qr, qsh, qsht, qwv, qwi, qwd, qrd, sd⟩
   dsimp only at hRst hNoFi hFrz ⊢; subst hRst; subst hNoFi; subst hFrz
   dsimp only [icacheHarvardStep, qICacheHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
     QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
     ICacheHarvardState.ofQ, ICacheHarvardState.qtype, QType.default, QType.defaultStruct,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
-  simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, ↓reduceIte]
+  simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, bv1_or_zero,
+    ↓reduceIte]
   repeat' constructor
   all_goals first | rfl | trivial
 
@@ -570,9 +686,9 @@ theorem icacheHarvard_icacheFreeze_preserves_tags (st : ICacheHarvardState) (inp
 `ifReq = 1` — completely bypassing `isDtcm` (23b MSB comparator) & `dSramWr||dSramRd`! -/
 theorem icacheHarvard_fastAddr_exact (st : ICacheHarvardState) (inp : ICacheHarvardIn)
     (hNoRefill :
-      ((BitVec.ofBool (st.ccState == 1#2) |||
-        (BitVec.ofBool (st.ccState == 3#2) &&&
-         (BitVec.ofBool (st.prefAbortQ == 0#1) &&& BitVec.ofBool (inp.icacheMode == 0#2)))) &&&
+      (((BitVec.ofBool (st.ccState == 1#2) |||
+         (BitVec.ofBool (st.ccState == 3#2) &&& BitVec.ofBool (inp.icacheMode == 0#2))) &&&
+        BitVec.ofBool (st.prefAbortQ == 0#1)) &&&
        (BitVec.ofBool (inp.icacheFreeze == 0#1) &&&
         (inp.qspiWordValid &&& BitVec.ofBool (inp.fenceI == 0#1)))) = 0#1) :
     let (_, out) := icacheHarvardStep st inp
@@ -582,48 +698,48 @@ theorem icacheHarvard_fastAddr_exact (st : ICacheHarvardState) (inp : ICacheHarv
         if (inp.icacheMode.extractLsb' 1 1 != 0#1) = true then inp.ifPcWord.extractLsb' 0 8
         else (((0#1 ++ inp.ifPcWord.extractLsb' 5 2).cast (Nat.add_comm 1 2) ++
           inp.ifPcWord.extractLsb' 0 5).cast (Nat.add_comm 3 5))) := by
-  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3⟩
+  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3, fh, ea, lpi, lpv⟩
   rcases inp with
-    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, icm, icf, pfe, abp, rsb,
-     qr, qwv, qwi, qwd, qrd, sd⟩
+    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, dxs, icm, icf, pfe, abp, ere, rsb,
+     qr, qsh, qsht, qwv, qwi, qwd, qrd, sd⟩
   dsimp only at hNoRefill ⊢
   refine ⟨fun hIf => ?_, fun hIf => ?_⟩
   · subst hIf
-    change ((((if (((BitVec.ofBool (cs == 1#2) |||
-        (BitVec.ofBool (cs == 3#2) &&&
-         (BitVec.ofBool (pa == 0#1) &&& BitVec.ofBool (icm == 0#2)))) &&&
+    change ((((if ((((BitVec.ofBool (cs == 1#2) |||
+        (BitVec.ofBool (cs == 3#2) &&& BitVec.ofBool (icm == 0#2))) &&&
+        BitVec.ofBool (pa == 0#1)) &&&
         (BitVec.ofBool (icf == 0#1) &&& (qwv &&& BitVec.ofBool (fi == 0#1)))) != 0#1) = true
         then 0#1 else if ((0#1 : BitVec 1) != 0#1) = true then _ else 1#1) ++
-      (if (((BitVec.ofBool (cs == 1#2) |||
-        (BitVec.ofBool (cs == 3#2) &&&
-         (BitVec.ofBool (pa == 0#1) &&& BitVec.ofBool (icm == 0#2)))) &&&
+      (if ((((BitVec.ofBool (cs == 1#2) |||
+        (BitVec.ofBool (cs == 3#2) &&& BitVec.ofBool (icm == 0#2))) &&&
+        BitVec.ofBool (pa == 0#1)) &&&
         (BitVec.ofBool (icf == 0#1) &&& (qwv &&& BitVec.ofBool (fi == 0#1)))) != 0#1) = true
         then cli else if ((0#1 : BitVec 1) != 0#1) = true then _ else da.extractLsb' 7 2)).cast
           (Nat.add_comm 1 2) ++
-      (if (((BitVec.ofBool (cs == 1#2) |||
-        (BitVec.ofBool (cs == 3#2) &&&
-         (BitVec.ofBool (pa == 0#1) &&& BitVec.ofBool (icm == 0#2)))) &&&
+      (if ((((BitVec.ofBool (cs == 1#2) |||
+        (BitVec.ofBool (cs == 3#2) &&& BitVec.ofBool (icm == 0#2))) &&&
+        BitVec.ofBool (pa == 0#1)) &&&
         (BitVec.ofBool (icf == 0#1) &&& (qwv &&& BitVec.ofBool (fi == 0#1)))) != 0#1) = true
         then qwi else if ((0#1 : BitVec 1) != 0#1) = true then _ else da.extractLsb' 2 5)).cast
           (Nat.add_comm 3 5)) = _
     rw [hNoRefill]
     exact bv8_fastAddr_dSram da
   · subst hIf
-    change ((((if (((BitVec.ofBool (cs == 1#2) |||
-        (BitVec.ofBool (cs == 3#2) &&&
-         (BitVec.ofBool (pa == 0#1) &&& BitVec.ofBool (icm == 0#2)))) &&&
+    change ((((if ((((BitVec.ofBool (cs == 1#2) |||
+        (BitVec.ofBool (cs == 3#2) &&& BitVec.ofBool (icm == 0#2))) &&&
+        BitVec.ofBool (pa == 0#1)) &&&
         (BitVec.ofBool (icf == 0#1) &&& (qwv &&& BitVec.ofBool (fi == 0#1)))) != 0#1) = true
         then 0#1 else if ((1#1 : BitVec 1) != 0#1) = true then
           (icm.extractLsb' 1 1 &&& ifp.extractLsb' 7 1) else 1#1) ++
-      (if (((BitVec.ofBool (cs == 1#2) |||
-        (BitVec.ofBool (cs == 3#2) &&&
-         (BitVec.ofBool (pa == 0#1) &&& BitVec.ofBool (icm == 0#2)))) &&&
+      (if ((((BitVec.ofBool (cs == 1#2) |||
+        (BitVec.ofBool (cs == 3#2) &&& BitVec.ofBool (icm == 0#2))) &&&
+        BitVec.ofBool (pa == 0#1)) &&&
         (BitVec.ofBool (icf == 0#1) &&& (qwv &&& BitVec.ofBool (fi == 0#1)))) != 0#1) = true
         then cli else if ((1#1 : BitVec 1) != 0#1) = true then ifp.extractLsb' 5 2
         else da.extractLsb' 7 2)).cast (Nat.add_comm 1 2) ++
-      (if (((BitVec.ofBool (cs == 1#2) |||
-        (BitVec.ofBool (cs == 3#2) &&&
-         (BitVec.ofBool (pa == 0#1) &&& BitVec.ofBool (icm == 0#2)))) &&&
+      (if ((((BitVec.ofBool (cs == 1#2) |||
+        (BitVec.ofBool (cs == 3#2) &&& BitVec.ofBool (icm == 0#2))) &&&
+        BitVec.ofBool (pa == 0#1)) &&&
         (BitVec.ofBool (icf == 0#1) &&& (qwv &&& BitVec.ofBool (fi == 0#1)))) != 0#1) = true
         then qwi else if ((1#1 : BitVec 1) != 0#1) = true then ifp.extractLsb' 0 5
         else da.extractLsb' 2 5)).cast (Nat.add_comm 3 5)) = _
@@ -642,10 +758,10 @@ theorem icacheHarvard_spec_no_qspi_start (st : ICacheHarvardState) (inp : ICache
     (st.ccState = 3#2 → st.prefAbortQ = 0#1 → inp.fenceI = 0#1 → inp.rawSpiBusy = 0#1 →
       inp.abortPref = 0#1 → inp.prefetchEn = 1#1 → inp.icacheFreeze = 0#1 →
       inp.icacheMode = 0#2 → out.ifHit = 0#1 → nxt.prefAbortQ = 0#1) := by
-  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3⟩
+  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3, fh, ea, lpi, lpv⟩
   rcases inp with
-    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, icm, icf, pfe, abp, rsb,
-     qr, qwv, qwi, qwd, qrd, sd⟩
+    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, dxs, icm, icf, pfe, abp, ere, rsb,
+     qr, qsh, qsht, qwv, qwi, qwd, qrd, sd⟩
   dsimp only at hSpec hNoD ⊢; subst hSpec; subst hNoD
   refine ⟨fun hIdle => ?_, fun hNoP => ?_, fun hPref hPa hFi hRsb hAbp hPfe hFrz hMode hMiss => ?_⟩
   · subst hIdle
@@ -653,7 +769,7 @@ theorem icacheHarvard_spec_no_qspi_start (st : ICacheHarvardState) (inp : ICache
       QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
       ICacheHarvardState.ofQ, ICacheHarvardState.qtype, QType.default, QType.defaultStruct,
       QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
-    simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, bv1_one_and, bv1_and_one,
+    simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, bv1_one_and,
       ↓reduceIte]
     split
     · decide
@@ -675,14 +791,16 @@ theorem icacheHarvard_spec_no_qspi_start (st : ICacheHarvardState) (inp : ICache
     rw [hMiss]
     simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero]
 
-/-- **Prefetch-on-Miss-Only Guarantee (`<= std3`):** From idle (`ccState = 0#2`, `prefPend = 0#1`),
-an I-Cache hit (`out.ifHit = 1#1`) NEVER schedules (`nxt.prefPend = 0#1`) or launches a background
-prefetch (`nxt.ccState ≠ 3#2`), NEVER initiates an instruction refill (`nxt.ccState ≠ 1#2`),
-suppresses `qspiStart` when no data op is pending (`inp.dReq = 0#1 → out.qspiStart = 0#1 ∧
-nxt.ccState = 0#2`), and preserves all `icValid`/`icTag0..3` entries verbatim (guaranteeing `0`
-self-eviction on resident 1–4-line loops!). -/
+/-- **Prefetch-on-Miss-Only / Zero Self-Eviction Guarantee (`<= std3`):** From idle (`ccState =
+  0#2`,
+`prefPend = 0#1`, `lastPrefValid = 0#1`), an I-Cache hit (`out.ifHit = 1#1`) NEVER schedules
+(`nxt.prefPend = 0#1`) or launches a background prefetch (`nxt.ccState ≠ 3#2`), NEVER initiates an
+instruction refill (`nxt.ccState ≠ 1#2`), suppresses `qspiStart` when no data op is pending
+(`inp.dReq = 0#1 → out.qspiStart = 0#1 ∧ nxt.ccState = 0#2`),
+  and preserves all `icValid`/`icTag0..3`
+entries verbatim (guaranteeing `0` self-eviction on resident 1–4-line loops!). -/
 theorem icacheHarvard_hit_never_prefetches (st : ICacheHarvardState) (inp : ICacheHarvardIn)
-    (hIdle : st.ccState = 0#2) (hNoPend : st.prefPend = 0#1)
+    (hIdle : st.ccState = 0#2) (hNoPend : st.prefPend = 0#1) (hNoLastPref : st.lastPrefValid = 0#1)
     (hRst : inp.rstN = 1#1) (hNoFi : inp.fenceI = 0#1)
     (hHit : (icacheHarvardStep st inp).2.ifHit = 1#1) :
     let (nxt, out) := icacheHarvardStep st inp
@@ -691,12 +809,12 @@ theorem icacheHarvard_hit_never_prefetches (st : ICacheHarvardState) (inp : ICac
     nxt.icValid = st.icValid ∧
     nxt.icTag0 = st.icTag0 ∧ nxt.icTag1 = st.icTag1 ∧
     nxt.icTag2 = st.icTag2 ∧ nxt.icTag3 = st.icTag3 := by
-  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3⟩
+  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3, fh, ea, lpi, lpv⟩
   rcases inp with
-    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, icm, icf, pfe, abp, rsb,
-     qr, qwv, qwi, qwd, qrd, sd⟩
-  dsimp only at hIdle hNoPend hRst hNoFi hHit ⊢
-  subst hIdle; subst hNoPend; subst hRst; subst hNoFi
+    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, dxs, icm, icf, pfe, abp, ere, rsb,
+     qr, qsh, qsht, qwv, qwi, qwd, qrd, sd⟩
+  dsimp only at hIdle hNoPend hNoLastPref hRst hNoFi hHit ⊢
+  subst hIdle; subst hNoPend; subst hNoLastPref; subst hRst; subst hNoFi
   dsimp only [icacheHarvardStep, qICacheHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
     QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
     ICacheHarvardState.ofQ, ICacheHarvardOut.ofQ, ICacheHarvardState.qtype, ICacheHarvardOut.qtype,
@@ -715,25 +833,27 @@ theorem icacheHarvard_hit_never_prefetches (st : ICacheHarvardState) (inp : ICac
     simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, bv1_or_zero, ↓reduceIte]
     exact ⟨trivial, trivial⟩
 
-/-- **Prefetch Abort Safety (`<= std3`):** Whenever an in-flight prefetch is aborted
-(`st.ccState = 3#2`, `st.prefAbortQ = 1#1`, `inp.rstN = 1#1`), `qICacheHarvard` drives
-`out.qspiAbort = 1#1`, suppresses `out.qspiStart = 0#1` and `out.qspiIsStore = 0#1` (preserving
-Flash read-only), NEVER sets any `icValid` bit (`(nxt.icValid &&& ~~~st.icValid) = 0#4`, even if
-`qspiRespDone = 1#1`), preserves all `icTag0..3`, exits cleanly to `IDLE` (`ccState = 0#2`,
-`prefAbortQ = 0#1`, `prefPend = 0#1`), and preserves `IhpSram1pPinsOk`. -/
+/-- **Prefetch & Early-Restart Abort Safety (`<= std3`):** Whenever an in-flight prefetch
+(`ccState = 3#2`) OR active early-restart refill (`ccState = 1#2`) is on its registered abort
+beat (`st.prefAbortQ = 1#1`, `inp.rstN = 1#1`), `qICacheHarvard` drives `out.qspiAbort = 1#1`,
+suppresses `out.qspiStart = 0#1` and `out.qspiIsStore = 0#1` (preserving Flash read-only),
+NEVER sets any `icValid` bit (`(nxt.icValid &&& ~~~st.icValid) = 0#4`, even if `qspiRespDone =
+  1#1`),
+preserves all `icTag0..3`, exits cleanly to `IDLE` (`ccState = 0#2`, `prefAbortQ = 0#1`,
+`prefPend = 0#1`, `earlyActive = 0#1`), and preserves `IhpSram1pPinsOk`. -/
 theorem icacheHarvard_prefetch_abort_safe (st : ICacheHarvardState) (inp : ICacheHarvardIn)
     (hRst : inp.rstN = 1#1) (hPref : st.ccState = 3#2) (hAbt : st.prefAbortQ = 1#1) :
     let (nxt, out) := icacheHarvardStep st inp
     out.qspiAbort = 1#1 ∧ out.qspiStart = 0#1 ∧ out.qspiIsStore = 0#1 ∧
-    nxt.ccState = 0#2 ∧ nxt.prefAbortQ = 0#1 ∧ nxt.prefPend = 0#1 ∧
+    nxt.ccState = 0#2 ∧ nxt.prefAbortQ = 0#1 ∧ nxt.prefPend = 0#1 ∧ nxt.earlyActive = 0#1 ∧
     (nxt.icValid &&& ~~~st.icValid) = 0#4 ∧
     nxt.icTag0 = st.icTag0 ∧ nxt.icTag1 = st.icTag1 ∧
     nxt.icTag2 = st.icTag2 ∧ nxt.icTag3 = st.icTag3 ∧
     IhpSram1pPinsOk out.toSramFullPins := by
-  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3⟩
+  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3, fh, ea, lpi, lpv⟩
   rcases inp with
-    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, icm, icf, pfe, abp, rsb,
-     qr, qwv, qwi, qwd, qrd, sd⟩
+    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, dxs, icm, icf, pfe, abp, ere, rsb,
+     qr, qsh, qsht, qwv, qwi, qwd, qrd, sd⟩
   dsimp only at hRst hPref hAbt ⊢; subst hRst; subst hPref; subst hAbt
   dsimp only [icacheHarvardStep, qICacheHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
     QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
@@ -741,12 +861,13 @@ theorem icacheHarvard_prefetch_abort_safe (st : ICacheHarvardState) (inp : ICach
     ICacheHarvardOut.toSramFullPins, IhpSram1pPinsOk,
     QType.default, QType.defaultStruct, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
   simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, bv1_and_one,
-    bv1_or_one, bv1_or_zero, ↓reduceIte]
-  refine ⟨trivial, trivial, trivial, trivial, trivial, trivial, ?_,
+    bv1_or_one, bv1_or_zero, bv1_zero_or, ↓reduceIte]
+  refine ⟨trivial, trivial, trivial, trivial, trivial, trivial, ?_, ?_,
     trivial, trivial, trivial, trivial, ⟨trivial, trivial, trivial, trivial, trivial⟩⟩
-  split
-  · exact bv4_zero_and _
-  · exact bv4_and_not_self _
+  · split <;> rfl
+  · split
+    · exact bv4_zero_and _
+    · exact bv4_and_not_self _
 
 /-- **MED-1 Freeze-Bypass SRAM Silence (`<= std3`):** During an uncached `icacheFreeze = 1#1`
 refill (`ccState = 1#2`, `dReq = 0#1`), `qICacheHarvard` NEVER fires a spurious SRAM read or write
@@ -755,10 +876,10 @@ theorem icacheHarvard_freeze_bypass_no_sram_read (st : ICacheHarvardState) (inp 
     (hRef : st.ccState = 1#2) (hFrz : inp.icacheFreeze = 1#1) (hNoD : inp.dReq = 0#1) :
     let (_, out) := icacheHarvardStep st inp
     out.sramRen = 0#1 ∧ out.sramWen = 0#1 := by
-  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3⟩
+  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3, fh, ea, lpi, lpv⟩
   rcases inp with
-    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, icm, icf, pfe, abp, rsb,
-     qr, qwv, qwi, qwd, qrd, sd⟩
+    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, dxs, icm, icf, pfe, abp, ere, rsb,
+     qr, qsh, qsht, qwv, qwi, qwd, qrd, sd⟩
   dsimp only at hRef hFrz hNoD ⊢; subst hRef; subst hFrz; subst hNoD
   dsimp only [icacheHarvardStep, qICacheHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
     QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
@@ -766,6 +887,69 @@ theorem icacheHarvard_freeze_bypass_no_sram_read (st : ICacheHarvardState) (inp 
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
   simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, bv1_or_zero,
     ↓reduceIte, and_self]
+
+/-- **Variant A4 Word-0 Non-Aborting Early-Restart Commit & Abort Safety (`<= std3`):**
+1. During an active normal early-restart refill (`ccState = 1#2`, `earlyActive = 1#1`,
+   `prefAbortQ = 0#1`, `rstN = 1#1`, `fenceI = 0#1`, `icacheFreeze = 0#1`, `icacheMode = 0#2`),
+   `qICacheHarvard` NEVER spuriously aborts (`nxt.prefAbortQ = 0#1` regardless of `ifMiss`,
+   `dExtReq`, `rawSpiBusy`, or `abortPref`), and when `qspiRespDone = 1#1`, transitions cleanly
+   to `IDLE` (`nxt.ccState = 0#2`, `nxt.earlyActive = 0#1`).
+2. Freeze mid-refill (`icacheFreeze = 1#1`, `qspiRespDone = 0#1`) triggers registered abort
+   (`nxt.prefAbortQ = 1#1`, `nxt.earlyActive = 0#1`) while preserving all tags.
+3. On the registered abort beat (`ccState = 1#2`, `prefAbortQ = 1#1`, `rstN = 1#1`), drives
+   `out.qspiAbort = 1#1`, suppresses `out.qspiStart = 0#1`, exits cleanly to `IDLE`
+   (`nxt.ccState = 0#2`, `nxt.earlyActive = 0#1`, `nxt.prefAbortQ = 0#1`),
+     and preserves all tags! -/
+theorem icacheHarvard_early_restart_abort_safe (st : ICacheHarvardState) (inp : ICacheHarvardIn)
+    (hRst : inp.rstN = 1#1) (hRef : st.ccState = 1#2) :
+    let (nxt, out) := icacheHarvardStep st inp
+    (st.earlyActive = 1#1 → st.prefAbortQ = 0#1 → inp.fenceI = 0#1 →
+      inp.icacheFreeze = 0#1 → inp.icacheMode = 0#2 →
+      nxt.prefAbortQ = 0#1 ∧
+      (inp.qspiRespDone = 1#1 → nxt.ccState = 0#2 ∧ nxt.earlyActive = 0#1)) ∧
+    (st.earlyActive = 1#1 → st.prefAbortQ = 0#1 → inp.fenceI = 0#1 →
+      inp.icacheFreeze = 1#1 → inp.qspiRespDone = 0#1 →
+      nxt.prefAbortQ = 1#1 ∧ nxt.earlyActive = 0#1 ∧
+      nxt.icTag0 = st.icTag0 ∧ nxt.icTag1 = st.icTag1 ∧
+      nxt.icTag2 = st.icTag2 ∧ nxt.icTag3 = st.icTag3) ∧
+    (st.prefAbortQ = 1#1 →
+      out.qspiAbort = 1#1 ∧ out.qspiStart = 0#1 ∧ out.qspiIsStore = 0#1 ∧
+      nxt.ccState = 0#2 ∧ nxt.prefAbortQ = 0#1 ∧ nxt.earlyActive = 0#1 ∧
+      nxt.icTag0 = st.icTag0 ∧ nxt.icTag1 = st.icTag1 ∧
+      nxt.icTag2 = st.icTag2 ∧ nxt.icTag3 = st.icTag3) := by
+  rcases st with ⟨cs, cli, ct, pp, pa, iv, it0, it1, it2, it3, fh, ea, lpi, lpv⟩
+  rcases inp with
+    ⟨rn, ce, ifr, ifs, ifp, fi, dr, ds, dp, dfl, da, dw, dws, dxs, icm, icf, pfe, abp, ere, rsb,
+     qr, qsh, qsht, qwv, qwi, qwd, qrd, sd⟩
+  dsimp only at hRst hRef ⊢; subst hRst; subst hRef
+  refine ⟨fun hEa hPa hFi hFrz hMode => ?_, fun hEa hPa hFi hFrz hNotDone => ?_, fun hPa => ?_⟩
+  · subst hEa; subst hPa; subst hFi; subst hFrz; subst hMode
+    dsimp only [icacheHarvardStep, qICacheHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
+      ICacheHarvardState.ofQ, ICacheHarvardState.qtype, QType.default, QType.defaultStruct,
+      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+    simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, bv1_one_and, bv1_and_one,
+      bv1_zero_or, bv1_or_zero, ↓reduceIte]
+    refine ⟨trivial, fun hDone => ?_⟩
+    subst hDone
+    simp (config := { ground := true }) only [↓reduceIte, and_self]
+  · subst hEa; subst hPa; subst hFi; subst hFrz; subst hNotDone
+    dsimp only [icacheHarvardStep, qICacheHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
+      ICacheHarvardState.ofQ, ICacheHarvardState.qtype, QType.default, QType.defaultStruct,
+      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+    simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, bv1_one_and, bv1_and_one,
+      bv1_one_or, bv1_or_one, bv1_zero_or, bv1_or_zero, ↓reduceIte, and_self]
+  · subst hPa
+    dsimp only [icacheHarvardStep, qICacheHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, ICacheHarvardState.toQ, ICacheHarvardIn.toQ,
+      ICacheHarvardState.ofQ, ICacheHarvardOut.ofQ, ICacheHarvardState.qtype,
+      ICacheHarvardOut.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
+      QType.structGetAt, QType.structUpdAt]
+    simp (config := { ground := true }) only [bv1_zero_and, bv1_and_zero, bv1_one_and, bv1_and_one,
+      bv1_one_or, bv1_or_zero, ↓reduceIte]
+    refine ⟨trivial, trivial, trivial, trivial, trivial, ?_, trivial, trivial, trivial, trivial⟩
+    split <;> rfl
 
 #assert_std3 icacheHarvard_sizes
 #assert_std3 qICacheHarvard_wf
@@ -780,6 +964,7 @@ theorem icacheHarvard_freeze_bypass_no_sram_read (st : ICacheHarvardState) (inp 
 #assert_std3 icacheHarvard_hit_never_prefetches
 #assert_std3 icacheHarvard_prefetch_abort_safe
 #assert_std3 icacheHarvard_freeze_bypass_no_sram_read
+#assert_std3 icacheHarvard_early_restart_abort_safe
 
 end
 

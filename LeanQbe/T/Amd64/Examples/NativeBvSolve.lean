@@ -72,15 +72,15 @@ x64_chain_image bvSolveImg := bvSolveNativeCert.code
   (sorted := bvSolveMetaSorted)
   proof bvSolveCode_eq_flatten
 
-private theorem clean4 {p : _root_.Program → Bool}
-    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 d2 d3 : _root_.Program}
-    {rest : List _root_.Program} (h0 : p d0 = true) (h1 : p d1 = true)
+private theorem clean4 {p : Kraken.X64.Program → Bool}
+    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 d2 d3 : Kraken.X64.Program}
+    {rest : List Kraken.X64.Program} (h0 : p d0 = true) (h1 : p d1 = true)
     (h2 : p d2 = true) (h3 : p d3 = true) (hr : p rest.flatten = true) :
     p (d0 :: d1 :: d2 :: d3 :: rest).flatten = true := by
   simp only [List.flatten_cons, happ, h0, h1, h2, h3, hr]; rfl
 
-private theorem clean2 {p : _root_.Program → Bool}
-    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 : _root_.Program}
+private theorem clean2 {p : Kraken.X64.Program → Bool}
+    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 : Kraken.X64.Program}
     (hnil : p [] = true) (h0 : p d0 = true) (h1 : p d1 = true) :
     p [d0, d1].flatten = true := by
   simp only [List.flatten_cons, List.flatten_nil, happ, h0, h1, hnil]; rfl

@@ -9,29 +9,31 @@ public section
 
 namespace LeanQbe.T.Amd64
 
+open Kraken.X64
+
 /-- Per-ISA `BinaryHostKit` adapter for Kraken x86-64. -/
 @[reducible, expose] def x64BinaryHostKit :
-    LeanQbe.T.BinaryHostKit x64Target _root_.Instr _root_.ConstExpr rfl where
+    LeanQbe.T.BinaryHostKit x64Target Instr ConstExpr rfl where
   mkHost := _root_.Host.ofLayout
   prog_mkHost _ _ _ := rfl
   labelsUnique_mkHost _ _ _ h := h
 
 /-- Construct an x86-64 `Layout` from a binary start VMA and size table. -/
 abbrev x64BinaryLayout :=
-  LeanQbe.T.archBinaryLayout _root_.Instr _root_.ConstExpr
+  LeanQbe.T.archBinaryLayout Instr ConstExpr
 
 /-- Construct a concrete x86-64 `Host` from a verified program and binary size table. -/
 abbrev x64HostOfBinary :=
   LeanQbe.T.archHostOfBinary x64BinaryHostKit
 
 theorem x64HostOfBinary_prog (start : Int64) (sizes : Array Nat)
-    (hpos : sizes.all (· > 0) = true) (prog : _root_.Program)
+    (hpos : sizes.all (· > 0) = true) (prog : Kraken.X64.Program)
     (hsmall : LeanQbe.T.tableProgSmall sizes prog = true) :
     @_root_.Host.prog (x64HostOfBinary start sizes hpos prog hsmall) = prog :=
   rfl
 
 theorem x64HostOfBinary_labelsUnique (start : Int64) (sizes : Array Nat)
-    (hpos : sizes.all (· > 0) = true) {prog : _root_.Program}
+    (hpos : sizes.all (· > 0) = true) {prog : Kraken.X64.Program}
     (hsmall : LeanQbe.T.tableProgSmall sizes prog = true)
     (hnodup : labelsNodupBy LeanQbe.T.dirLabel? prog = true) :
     @_root_.Host.LabelsUnique (x64HostOfBinary start sizes hpos prog hsmall) :=

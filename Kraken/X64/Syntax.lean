@@ -7,6 +7,8 @@ meta import Lean.Elab.Deriving.ToExpr
 set_option genSizeOf false
 set_option genSizeOfSpec false
 
+namespace Kraken.X64
+
 public section
 
 inductive Width | W8 | W16 | W32 | W64 deriving Repr, Hashable
@@ -100,7 +102,7 @@ abbrev Label := String
 inductive ConstExpr
   | label (_ : Label)
   | int64 (_ : Int64)
-  | before_current_instruction | after_current_instruction
+  | after_current_instruction
   | add (_ _ : ConstExpr) | sub (_ _ : ConstExpr)
   -- Careful adding operations here! Need to match overflow behavior of all
   -- assemblers we want compatibility with. We assume oversized literals error;
@@ -180,6 +182,9 @@ attribute [coe] Operand.imm
 abbrev Operand.reg {w} (r : Reg w) : Operand w := regOrMem (.reg r)
 abbrev Operand.mem {w} (m : AddrExpr) : Operand w := regOrMem (.mem m)
 
+inductive ZfCond | e | ne
+  deriving Repr, Hashable
+
 inductive CondCode | o | no | c | nc | z | nz | be | a | s | ns | p | np | l | ge | le | g
   deriving Repr, Hashable
 @[expose] section
@@ -193,6 +198,9 @@ abbrev CondCode.ae := CondCode.nc
 inductive ShiftCountExpr | cl | imm8 (v : ConstExpr)
   deriving Repr, Hashable
 
+inductive AvxShiftCount | regOrMem (_ : AvxRegOrMem .W128) | imm8 (v : ConstExpr)
+  deriving Repr, Hashable
+
 inductive RelRegOrMem | rel (_ : ConstExpr) | reg (r : Reg .W64) | mem (_ : AddrExpr)
   deriving Repr, Hashable
 
@@ -202,11 +210,11 @@ inductive PrefetchLevel | t0 | t1 | t2 | nta
 @[expose] section
 deriving instance DecidableEq for
   ConstExpr, RegW, AvxRegW, AddrIndex, AddrExpr, RegOrMem, AvxRegOrMem,
-  Operand, ShiftCountExpr, RelRegOrMem, PrefetchLevel
+  Operand, ZfCond, ShiftCountExpr, AvxShiftCount, RelRegOrMem, PrefetchLevel
 deriving instance BEq for
   Width, AvxWidth, RegMm, Reg64, Reg, AvxReg, ConstExpr, RegOrRip, AddrIndex,
-  AddrExpr, RegOrMem, AvxRegOrMem, Operand, CondCode, ShiftCountExpr,
-  RelRegOrMem, PrefetchLevel
+  AddrExpr, RegOrMem, AvxRegOrMem, Operand, ZfCond, CondCode, ShiftCountExpr,
+  AvxShiftCount, RelRegOrMem, PrefetchLevel
 end
 
 set_option genInjectivity false
@@ -214,8 +222,11 @@ set_option genInjectivity false
 inductive Operation (w : Width)
   -- Data movement
   | mov (_ : Dst w) (src : Operand w)
+  | movbe (_ : Dst w) (src : RegOrMem w)
   | movsx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
   | movzx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
+  | cbw -- {_ : 16 <= w.bits}; cbw (W16), cwde (W32), cdqe (W64)
+  | cwd -- {_ : 16 <= w.bits}; cwd (W16), cdq (W32), cqo (W64)
   | push (src : Operand w)
   | pop  (_ : Dst w)
   | setcc (_ : CondCode) (_ : Dst w) -- {_ : w = .W8}
@@ -261,26 +272,37 @@ inductive Operation (w : Width)
   | bswap  (dst : Reg w) -- (_ : w = .W32 ∨ w = .W64)
   | tzcnt (_ : Reg w) (src : RegOrMem w)
   | lzcnt (_ : Reg w) (src : RegOrMem w)
+  | bsf (_ : Reg w) (src : RegOrMem w)
   | bsr (_ : Reg w) (src : RegOrMem w)
   | popcnt (_ : Reg w) (src : RegOrMem w)
+  | bt (a : RegOrMem w) (b : Operand w)
+  | bts (_ : Dst w) (src : Operand w)
+  | btr (_ : Dst w) (src : Operand w)
   | btc (_ : Dst w) (src : Operand w)
   | xchg (_ : Dst w) (src : Reg w)
   | rorx (_ : Reg w) (src : RegOrMem w) (imm : ConstExpr)
   | shlx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   | shrx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   | sarx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+  | andn (_ : Reg w) (src1 : Reg w) (src2 : RegOrMem w)
+  | bextr (_ : Reg w) (src : RegOrMem w) (ctrl : Reg w)
+  | blsi (_ : Reg w) (src : RegOrMem w)
+  | blsmsk (_ : Reg w) (src : RegOrMem w)
+  | blsr (_ : Reg w) (src : RegOrMem w)
+  | bzhi (_ : Reg w) (src : RegOrMem w) (idx : Reg w)
+  | pdep (_ : Reg w) (src : Reg w) (mask : RegOrMem w)
+  | pext (_ : Reg w) (src : Reg w) (mask : RegOrMem w)
   -- Flag control
   | cld
   | std
   -- Control flow
   | jcc (cc : CondCode) (target : Label)
+  | jrcxz (target : Label)
+  | loop (cond : Option ZfCond) (target : Label)
   | jmp (target : RelRegOrMem)
   | call (target : RelRegOrMem)
   | ret
-  | nop (length : Nat)
-  -- TODO: optiona third argument, with the caveat that `.align 16,,0` is valid
-  -- syntax
-  | nopalign (alignment : Nat) (pad : Option Nat)
+  | nop
   | prefetch (hint : PrefetchLevel) (src : AddrExpr)
   deriving Repr, Hashable
 
@@ -291,7 +313,7 @@ inductive OpField (w : Width) where
   | bool (_ : Bool) | addr (_ : AddrExpr)
   | shc (_ : ShiftCountExpr) | const (_ : ConstExpr)
   | lbl (_ : Label) | rel (_ : RelRegOrMem)
-  | nat (_ : Nat) | optNat (_ : Option Nat) | prf (_ : PrefetchLevel)
+  | optZf (_ : Option ZfCond) | prf (_ : PrefetchLevel)
 
 @[expose] section
 deriving instance DecidableEq for OpField
@@ -299,71 +321,90 @@ end
 
 @[expose] def Operation.encode {w : Width} : Operation w → Nat × List (OpField w)
   | .mov a b => (0, [.rm a, .op b])
-  | .movsx (w' := w') x0 x1 => (1, [.rm x0, .rmW w' x1])
-  | .movzx (w' := w') x0 x1 => (2, [.rm x0, .rmW w' x1])
-  | .push a => (3, [.op a])
-  | .pop a => (4, [.rm a])
-  | .setcc x0 x1 => (5, [.cc x0, .rm x1])
-  | .cmovcc x0 x1 x2 => (6, [.cc x0, .reg x1, .rm x2])
-  | .movs a => (7, [.bool a])
-  | .stos a => (8, [.bool a])
-  | .lea a b => (9, [.reg a, .addr b])
-  | .add a b => (10, [.rm a, .op b])
-  | .adc a b => (11, [.rm a, .op b])
-  | .adcx a b => (12, [.reg a, .rm b])
-  | .adox a b => (13, [.reg a, .rm b])
-  | .inc a => (14, [.rm a])
-  | .dec a => (15, [.rm a])
-  | .neg a => (16, [.rm a])
-  | .sub a b => (17, [.rm a, .op b])
-  | .sbb a b => (18, [.rm a, .op b])
-  | .cmp a b => (19, [.rm a, .op b])
-  | .mul a => (20, [.rm a])
-  | .mulx a b c => (21, [.reg a, .reg b, .rm c])
-  | .imul1 a => (22, [.rm a])
-  | .imul a b c => (23, [.optRm a, .rm b, .op c])
-  | .div a => (24, [.rm a])
-  | .idiv a => (25, [.rm a])
-  | .test a b => (26, [.rm a, .op b])
-  | .and a b => (27, [.rm a, .op b])
-  | .not a => (28, [.rm a])
-  | .or a b => (29, [.rm a, .op b])
-  | .xor a b => (30, [.rm a, .op b])
-  | .shl a b => (31, [.rm a, .shc b])
-  | .shr a b => (32, [.rm a, .shc b])
-  | .sar a b => (33, [.rm a, .shc b])
-  | .shld a b c => (34, [.rm a, .reg b, .shc c])
-  | .shrd a b c => (35, [.rm a, .reg b, .shc c])
-  | .rol a b => (36, [.rm a, .shc b])
-  | .ror a b => (37, [.rm a, .shc b])
-  | .rcl a b => (38, [.rm a, .shc b])
-  | .rcr a b => (39, [.rm a, .shc b])
-  | .bswap a => (40, [.reg a])
-  | .tzcnt a b => (41, [.reg a, .rm b])
-  | .lzcnt a b => (42, [.reg a, .rm b])
-  | .bsr a b => (43, [.reg a, .rm b])
-  | .popcnt a b => (44, [.reg a, .rm b])
-  | .btc a b => (45, [.rm a, .op b])
-  | .xchg a b => (46, [.rm a, .reg b])
-  | .rorx a b c => (47, [.reg a, .rm b, .const c])
-  | .shlx a b c => (48, [.reg a, .rm b, .reg c])
-  | .shrx a b c => (49, [.reg a, .rm b, .reg c])
-  | .sarx a b c => (50, [.reg a, .rm b, .reg c])
-  | .cld => (51, [])
-  | .std => (52, [])
-  | .jcc x0 x1 => (53, [.cc x0, .lbl x1])
-  | .jmp a => (54, [.rel a])
-  | .call a => (55, [.rel a])
-  | .ret => (56, [])
-  | .nop a => (57, [.nat a])
-  | .nopalign a b => (58, [.nat a, .optNat b])
-  | .prefetch a b => (59, [.prf a, .addr b])
+  | .movbe a b => (1, [.rm a, .rm b])
+  | .movsx (w' := w') x0 x1 => (2, [.rm x0, .rmW w' x1])
+  | .movzx (w' := w') x0 x1 => (3, [.rm x0, .rmW w' x1])
+  | .cbw => (4, [])
+  | .cwd => (5, [])
+  | .push a => (6, [.op a])
+  | .pop a => (7, [.rm a])
+  | .setcc x0 x1 => (8, [.cc x0, .rm x1])
+  | .cmovcc x0 x1 x2 => (9, [.cc x0, .reg x1, .rm x2])
+  | .movs a => (10, [.bool a])
+  | .stos a => (11, [.bool a])
+  | .lea a b => (12, [.reg a, .addr b])
+  | .add a b => (13, [.rm a, .op b])
+  | .adc a b => (14, [.rm a, .op b])
+  | .adcx a b => (15, [.reg a, .rm b])
+  | .adox a b => (16, [.reg a, .rm b])
+  | .inc a => (17, [.rm a])
+  | .dec a => (18, [.rm a])
+  | .neg a => (19, [.rm a])
+  | .sub a b => (20, [.rm a, .op b])
+  | .sbb a b => (21, [.rm a, .op b])
+  | .cmp a b => (22, [.rm a, .op b])
+  | .mul a => (23, [.rm a])
+  | .mulx a b c => (24, [.reg a, .reg b, .rm c])
+  | .imul1 a => (25, [.rm a])
+  | .imul a b c => (26, [.optRm a, .rm b, .op c])
+  | .div a => (27, [.rm a])
+  | .idiv a => (28, [.rm a])
+  | .test a b => (29, [.rm a, .op b])
+  | .and a b => (30, [.rm a, .op b])
+  | .not a => (31, [.rm a])
+  | .or a b => (32, [.rm a, .op b])
+  | .xor a b => (33, [.rm a, .op b])
+  | .shl a b => (34, [.rm a, .shc b])
+  | .shr a b => (35, [.rm a, .shc b])
+  | .sar a b => (36, [.rm a, .shc b])
+  | .shld a b c => (37, [.rm a, .reg b, .shc c])
+  | .shrd a b c => (38, [.rm a, .reg b, .shc c])
+  | .rol a b => (39, [.rm a, .shc b])
+  | .ror a b => (40, [.rm a, .shc b])
+  | .rcl a b => (41, [.rm a, .shc b])
+  | .rcr a b => (42, [.rm a, .shc b])
+  | .bswap a => (43, [.reg a])
+  | .tzcnt a b => (44, [.reg a, .rm b])
+  | .lzcnt a b => (45, [.reg a, .rm b])
+  | .bsf a b => (46, [.reg a, .rm b])
+  | .bsr a b => (47, [.reg a, .rm b])
+  | .popcnt a b => (48, [.reg a, .rm b])
+  | .bt a b => (49, [.rm a, .op b])
+  | .bts a b => (50, [.rm a, .op b])
+  | .btr a b => (51, [.rm a, .op b])
+  | .btc a b => (52, [.rm a, .op b])
+  | .xchg a b => (53, [.rm a, .reg b])
+  | .rorx a b c => (54, [.reg a, .rm b, .const c])
+  | .shlx a b c => (55, [.reg a, .rm b, .reg c])
+  | .shrx a b c => (56, [.reg a, .rm b, .reg c])
+  | .sarx a b c => (57, [.reg a, .rm b, .reg c])
+  | .andn a b c => (58, [.reg a, .reg b, .rm c])
+  | .bextr a b c => (59, [.reg a, .rm b, .reg c])
+  | .blsi a b => (60, [.reg a, .rm b])
+  | .blsmsk a b => (61, [.reg a, .rm b])
+  | .blsr a b => (62, [.reg a, .rm b])
+  | .bzhi a b c => (63, [.reg a, .rm b, .reg c])
+  | .pdep a b c => (64, [.reg a, .reg b, .rm c])
+  | .pext a b c => (65, [.reg a, .reg b, .rm c])
+  | .cld => (66, [])
+  | .std => (67, [])
+  | .jcc x0 x1 => (68, [.cc x0, .lbl x1])
+  | .jrcxz a => (69, [.lbl a])
+  | .loop a b => (70, [.optZf a, .lbl b])
+  | .jmp a => (71, [.rel a])
+  | .call a => (72, [.rel a])
+  | .ret => (73, [])
+  | .nop => (74, [])
+  | .prefetch a b => (75, [.prf a, .addr b])
 
 private noncomputable def Operation.decoders {w : Width} :
     List (List (OpField w) → Option (Operation w)) := [
   fun | [.rm a, .op b] => some (.mov a b) | _ => none,
+  fun | [.rm a, .rm b] => some (.movbe a b) | _ => none,
   fun | [.rm a, .rmW _ b] => some (.movsx a b) | _ => none,
   fun | [.rm a, .rmW _ b] => some (.movzx a b) | _ => none,
+  fun | [] => some .cbw | _ => none,
+  fun | [] => some .cwd | _ => none,
   fun | [.op a] => some (.push a) | _ => none,
   fun | [.rm a] => some (.pop a) | _ => none,
   fun | [.cc x0, .rm x1] => some (.setcc x0 x1) | _ => none,
@@ -404,22 +445,35 @@ private noncomputable def Operation.decoders {w : Width} :
   fun | [.reg a] => some (.bswap a) | _ => none,
   fun | [.reg a, .rm b] => some (.tzcnt a b) | _ => none,
   fun | [.reg a, .rm b] => some (.lzcnt a b) | _ => none,
+  fun | [.reg a, .rm b] => some (.bsf a b) | _ => none,
   fun | [.reg a, .rm b] => some (.bsr a b) | _ => none,
   fun | [.reg a, .rm b] => some (.popcnt a b) | _ => none,
+  fun | [.rm a, .op b] => some (.bt a b) | _ => none,
+  fun | [.rm a, .op b] => some (.bts a b) | _ => none,
+  fun | [.rm a, .op b] => some (.btr a b) | _ => none,
   fun | [.rm a, .op b] => some (.btc a b) | _ => none,
   fun | [.rm a, .reg b] => some (.xchg a b) | _ => none,
   fun | [.reg a, .rm b, .const c] => some (.rorx a b c) | _ => none,
   fun | [.reg a, .rm b, .reg c] => some (.shlx a b c) | _ => none,
   fun | [.reg a, .rm b, .reg c] => some (.shrx a b c) | _ => none,
   fun | [.reg a, .rm b, .reg c] => some (.sarx a b c) | _ => none,
-  fun | [] => some (.cld) | _ => none,
-  fun | [] => some (.std) | _ => none,
+  fun | [.reg a, .reg b, .rm c] => some (.andn a b c) | _ => none,
+  fun | [.reg a, .rm b, .reg c] => some (.bextr a b c) | _ => none,
+  fun | [.reg a, .rm b] => some (.blsi a b) | _ => none,
+  fun | [.reg a, .rm b] => some (.blsmsk a b) | _ => none,
+  fun | [.reg a, .rm b] => some (.blsr a b) | _ => none,
+  fun | [.reg a, .rm b, .reg c] => some (.bzhi a b c) | _ => none,
+  fun | [.reg a, .reg b, .rm c] => some (.pdep a b c) | _ => none,
+  fun | [.reg a, .reg b, .rm c] => some (.pext a b c) | _ => none,
+  fun | [] => some .cld | _ => none,
+  fun | [] => some .std | _ => none,
   fun | [.cc x0, .lbl x1] => some (.jcc x0 x1) | _ => none,
+  fun | [.lbl a] => some (.jrcxz a) | _ => none,
+  fun | [.optZf a, .lbl b] => some (.loop a b) | _ => none,
   fun | [.rel a] => some (.jmp a) | _ => none,
   fun | [.rel a] => some (.call a) | _ => none,
-  fun | [] => some (.ret) | _ => none,
-  fun | [.nat a] => some (.nop a) | _ => none,
-  fun | [.nat a, .optNat b] => some (.nopalign a b) | _ => none,
+  fun | [] => some .ret | _ => none,
+  fun | [] => some .nop | _ => none,
   fun | [.prf a, .addr b] => some (.prefetch a b) | _ => none
 ]
 
@@ -446,6 +500,8 @@ theorem Operation.encode_injective {w : Width} {a b : Operation w}
 instance {w : Width} : DecidableEq (Operation w) := Operation.decEq
 
 -- The non-v* variants take SSE registers only.
+-- Unless noted otherwise, a leading `n : Width` is the width of the packed lanes, which the mnemonic
+-- spells as a `b`, `w`, `d` or `q` suffix (`bw`, `wd`, `dq` or `qdq` for the unpack operations).
 -- TODO: AVX512 extensions (write-masking, ...)
 inductive AvxOperation (w : AvxWidth)
   | movups (_ : AvxDst w) (src : AvxRegOrMem w)
@@ -458,8 +514,19 @@ inductive AvxOperation (w : AvxWidth)
   -- SSE2, SSSE3, and SSE4.1 integer operations
   | movdqu (_ : AvxDst w) (src : AvxRegOrMem w)
   | movdqa (_ : AvxDst w) (src : AvxRegOrMem w)
-  | paddd (_ : AvxDst w) (src : AvxRegOrMem w)
+  | movToAvx (n : Width) (_ : AvxReg w) (src : RegOrMem n)
+  | movFromAvx (n : Width) (_ : Dst n) (src : AvxReg w)
+  | padd (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
+  | pcmpeq (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
   | pshufb (_ : AvxDst w) (src : AvxRegOrMem w)
+  | pand (_ : AvxDst w) (src : AvxRegOrMem w)
+  | pandn (_ : AvxDst w) (src : AvxRegOrMem w)
+  | por (_ : AvxDst w) (src : AvxRegOrMem w)
+  | pxor (_ : AvxDst w) (src : AvxRegOrMem w)
+  | psll (n : Width) (_ : AvxDst w) (count : AvxShiftCount)
+  | psrl (n : Width) (_ : AvxDst w) (count : AvxShiftCount)
+  | punpckl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
+  | punpckh (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
   | pshufd (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | palignr (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | pblendw (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
@@ -474,18 +541,32 @@ inductive AvxOperation (w : AvxWidth)
   | sha256rnds2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)  -- reads xmm0 implicitly
   | sha256msg1 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
   | sha256msg2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
-  -- AVX-512 integer operations, without write-masking
+  -- AVX2 and AVX-512 integer operations, without write-masking
   | vmovdqu32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovdqa32 (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vpaddd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vprord (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  | vpsrld (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  | vpternlogd (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
+  | vpadd (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpcmpeq (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vperm (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpror (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | vpternlog (n : Width) (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
   | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
-  | vpermi2q (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vpermi2d (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vinserti64x4 (_ : AvxDst w) (src1 : AvxRegOrMem w) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  | vpermi2 (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vinserti64x4 (_ : AvxDst .W512) (src1 : AvxRegOrMem .W512) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  | vpsll (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
+  | vpsrl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
+  -- AVX2 bitwise operations
+  | vpand (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpandn (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpxor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  -- AVX2 unpack and permute operations
+  | vpunpckl (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpunpckh (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vperm2i128 (_ : AvxDst .W256) (src1 src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  -- Carry-less multiplication
+  | pclmulqdq (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | vpclmulqdq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
   -- AVX / FMA3 scalar IEEE-754 binary64 (f64) operations (VEX128)
   | vaddsd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vsubsd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
@@ -496,12 +577,6 @@ inductive AvxOperation (w : AvxWidth)
   | vucomisd (src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vcvtsi2sd (n : Width) (dst src1 : AvxReg w) (src2 : RegOrMem n)
   | vcvttsd2si (n : Width) (dst : Reg n) (src : AvxRegOrMem w)
-  -- AVX / AVX2 packed bitwise & shift operations (VEX128 / VEX256)
-  | vpand (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
-  | vpxor (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
-  | vpcmpeqd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
-  | vpsrlq (dst src : AvxReg w) (imm : ConstExpr)
-  | vpsllq (dst src : AvxReg w) (imm : ConstExpr)
   -- AVX / AVX2 / FMA3 packed IEEE-754 binary64 (f64) operations (VEX128 / VEX256)
   | vaddpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vsubpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
@@ -525,7 +600,9 @@ inductive AvxOperation (w : AvxWidth)
 inductive AvxField (w : AvxWidth) where
   | rm (_ : AvxRegOrMem w) | reg (_ : AvxReg w) | const (_ : ConstExpr)
   | rm128 (_ : AvxRegOrMem .W128) | rm256 (_ : AvxRegOrMem .W256)
+  | rm512 (_ : AvxRegOrMem .W512)
   | rmW (n : Width) (_ : RegOrMem n) | regW (n : Width) (_ : Reg n)
+  | width (_ : Width) | shc (_ : AvxShiftCount)
 
 @[expose] section
 deriving instance DecidableEq for AvxField
@@ -541,60 +618,77 @@ end
   | .addps a b => (6, [.rm a, .rm b])
   | .movdqu a b => (7, [.rm a, .rm b])
   | .movdqa a b => (8, [.rm a, .rm b])
-  | .paddd a b => (9, [.rm a, .rm b])
-  | .pshufb a b => (10, [.rm a, .rm b])
-  | .pshufd a b c => (11, [.rm a, .rm b, .const c])
-  | .palignr a b c => (12, [.rm a, .rm b, .const c])
-  | .pblendw a b c => (13, [.rm a, .rm b, .const c])
-  | .vmovdqu a b => (14, [.rm a, .rm b])
-  | .vmovIn n a b => (15, [.reg a, .rmW n b])
-  | .vmovOut n a b => (16, [.rmW n a, .reg b])
-  | .vmovq a b => (17, [.reg a, .reg b])
-  | .vzeroupper => (18, [])
-  | .sha256rnds2 a b => (19, [.rm128 a, .rm128 b])
-  | .sha256msg1 a b => (20, [.rm128 a, .rm128 b])
-  | .sha256msg2 a b => (21, [.rm128 a, .rm128 b])
-  | .vmovdqu32 a b => (22, [.rm a, .rm b])
-  | .vmovdqa32 a b => (23, [.rm a, .rm b])
-  | .vpaddd a b c => (24, [.rm a, .rm b, .rm c])
-  | .vprord a b c => (25, [.rm a, .rm b, .const c])
-  | .vpsrld a b c => (26, [.rm a, .rm b, .const c])
-  | .vpternlogd a b c d => (27, [.rm a, .rm b, .rm c, .const d])
-  | .vpshufb a b c => (28, [.rm a, .rm b, .rm c])
-  | .vshufps a b c d => (29, [.rm a, .rm b, .rm c, .const d])
-  | .vpermi2q a b c => (30, [.rm a, .rm b, .rm c])
-  | .vpermi2d a b c => (31, [.rm a, .rm b, .rm c])
-  | .vinserti64x4 a b c d => (32, [.rm a, .rm b, .rm256 c, .const d])
-  | .vaddsd a b c => (33, [.reg a, .reg b, .rm c])
-  | .vsubsd a b c => (34, [.reg a, .reg b, .rm c])
-  | .vmulsd a b c => (35, [.reg a, .reg b, .rm c])
-  | .vdivsd a b c => (36, [.reg a, .reg b, .rm c])
-  | .vsqrtsd a b c => (37, [.reg a, .reg b, .rm c])
-  | .vfmadd231sd a b c => (38, [.reg a, .reg b, .rm c])
-  | .vucomisd a b => (39, [.reg a, .rm b])
-  | .vcvtsi2sd n a b c => (40, [.reg a, .reg b, .rmW n c])
-  | .vcvttsd2si n a b => (41, [.regW n a, .rm b])
-  | .vpand a b c => (42, [.reg a, .reg b, .rm c])
-  | .vpxor a b c => (43, [.reg a, .reg b, .rm c])
-  | .vpcmpeqd a b c => (44, [.reg a, .reg b, .rm c])
-  | .vpsrlq a b c => (45, [.reg a, .reg b, .const c])
-  | .vpsllq a b c => (46, [.reg a, .reg b, .const c])
-  | .vaddpd a b c => (47, [.reg a, .reg b, .rm c])
-  | .vsubpd a b c => (48, [.reg a, .reg b, .rm c])
-  | .vmulpd a b c => (49, [.reg a, .reg b, .rm c])
-  | .vfmadd231pd a b c => (50, [.reg a, .reg b, .rm c])
-  | .vbroadcastsd a b => (51, [.reg a, .rm128 b])
-  | .vunpcklpd a b c => (52, [.reg a, .reg b, .rm c])
-  | .vunpckhpd a b c => (53, [.reg a, .reg b, .rm c])
-  | .vinsertf128 a b c d => (54, [.reg a, .reg b, .rm128 c, .const d])
-  | .vextractf128 a b c => (55, [.rm128 a, .reg b, .const c])
-  | .vmovupd a b => (56, [.rm a, .rm b])
-  | .vpandq a b c => (57, [.reg a, .reg b, .rm c])
-  | .vpxorq a b c => (58, [.reg a, .reg b, .rm c])
-  | .vinsertf64x4 a b c d => (59, [.reg a, .reg b, .rm256 c, .const d])
-  | .vextractf64x4 a b c => (60, [.rm256 a, .reg b, .const c])
-  | .vcvtps2pd a b => (61, [.reg a, match w, b with
+  | .movToAvx n a b => (9, [.reg a, .rmW n b])
+  | .movFromAvx n a b => (10, [.rmW n a, .reg b])
+  | .padd n a b => (11, [.width n, .rm a, .rm b])
+  | .pcmpeq n a b => (12, [.width n, .rm a, .rm b])
+  | .pshufb a b => (13, [.rm a, .rm b])
+  | .pand a b => (14, [.rm a, .rm b])
+  | .pandn a b => (15, [.rm a, .rm b])
+  | .por a b => (16, [.rm a, .rm b])
+  | .pxor a b => (17, [.rm a, .rm b])
+  | .psll n a b => (18, [.width n, .rm a, .shc b])
+  | .psrl n a b => (19, [.width n, .rm a, .shc b])
+  | .punpckl n a b => (20, [.width n, .rm a, .rm b])
+  | .punpckh n a b => (21, [.width n, .rm a, .rm b])
+  | .pshufd a b c => (22, [.rm a, .rm b, .const c])
+  | .palignr a b c => (23, [.rm a, .rm b, .const c])
+  | .pblendw a b c => (24, [.rm a, .rm b, .const c])
+  | .vmovdqu a b => (25, [.rm a, .rm b])
+  | .vmovIn n a b => (26, [.reg a, .rmW n b])
+  | .vmovOut n a b => (27, [.rmW n a, .reg b])
+  | .vmovq a b => (28, [.reg a, .reg b])
+  | .vzeroupper => (29, [])
+  | .sha256rnds2 a b => (30, [.rm128 a, .rm128 b])
+  | .sha256msg1 a b => (31, [.rm128 a, .rm128 b])
+  | .sha256msg2 a b => (32, [.rm128 a, .rm128 b])
+  | .vmovdqu32 a b => (33, [.rm a, .rm b])
+  | .vmovdqa32 a b => (34, [.rm a, .rm b])
+  | .vpadd n a b c => (35, [.width n, .rm a, .rm b, .rm c])
+  | .vpcmpeq n a b c => (36, [.width n, .rm a, .rm b, .rm c])
+  | .vperm n a b c => (37, [.width n, .rm a, .rm b, .rm c])
+  | .vpror n a b c => (38, [.width n, .rm a, .rm b, .const c])
+  | .vpternlog n a b c d => (39, [.width n, .rm a, .rm b, .rm c, .const d])
+  | .vpshufb a b c => (40, [.rm a, .rm b, .rm c])
+  | .vshufps a b c d => (41, [.rm a, .rm b, .rm c, .const d])
+  | .vpermi2 n a b c => (42, [.width n, .rm a, .rm b, .rm c])
+  | .vinserti64x4 a b c d => (43, [.rm512 a, .rm512 b, .rm256 c, .const d])
+  | .vpsll n a b c => (44, [.width n, .rm a, .rm b, .shc c])
+  | .vpsrl n a b c => (45, [.width n, .rm a, .rm b, .shc c])
+  | .vpand a b c => (46, [.rm a, .rm b, .rm c])
+  | .vpandn a b c => (47, [.rm a, .rm b, .rm c])
+  | .vpor a b c => (48, [.rm a, .rm b, .rm c])
+  | .vpxor a b c => (49, [.rm a, .rm b, .rm c])
+  | .vpunpckl n a b c => (50, [.width n, .rm a, .rm b, .rm c])
+  | .vpunpckh n a b c => (51, [.width n, .rm a, .rm b, .rm c])
+  | .vperm2i128 a b c d => (52, [.rm256 a, .rm256 b, .rm256 c, .const d])
+  | .pclmulqdq a b c => (53, [.rm a, .rm b, .const c])
+  | .vpclmulqdq a b c d => (54, [.rm a, .rm b, .rm c, .const d])
+  | .vaddsd a b c => (55, [.reg a, .reg b, .rm c])
+  | .vsubsd a b c => (56, [.reg a, .reg b, .rm c])
+  | .vmulsd a b c => (57, [.reg a, .reg b, .rm c])
+  | .vdivsd a b c => (58, [.reg a, .reg b, .rm c])
+  | .vsqrtsd a b c => (59, [.reg a, .reg b, .rm c])
+  | .vfmadd231sd a b c => (60, [.reg a, .reg b, .rm c])
+  | .vucomisd a b => (61, [.reg a, .rm b])
+  | .vcvtsi2sd n a b c => (62, [.reg a, .reg b, .rmW n c])
+  | .vcvttsd2si n a b => (63, [.regW n a, .rm b])
+  | .vaddpd a b c => (64, [.reg a, .reg b, .rm c])
+  | .vsubpd a b c => (65, [.reg a, .reg b, .rm c])
+  | .vmulpd a b c => (66, [.reg a, .reg b, .rm c])
+  | .vfmadd231pd a b c => (67, [.reg a, .reg b, .rm c])
+  | .vbroadcastsd a b => (68, [.reg a, .rm128 b])
+  | .vcvtps2pd a b => (69, [.reg a, match w, b with
     | .W128, b => .rm128 b | .W256, b => .rm128 b | .W512, b => .rm256 b])
+  | .vunpcklpd a b c => (70, [.reg a, .reg b, .rm c])
+  | .vunpckhpd a b c => (71, [.reg a, .reg b, .rm c])
+  | .vinsertf128 a b c d => (72, [.reg a, .reg b, .rm128 c, .const d])
+  | .vextractf128 a b c => (73, [.rm128 a, .reg b, .const c])
+  | .vmovupd a b => (74, [.rm a, .rm b])
+  | .vpandq a b c => (75, [.reg a, .reg b, .rm c])
+  | .vpxorq a b c => (76, [.reg a, .reg b, .rm c])
+  | .vinsertf64x4 a b c d => (77, [.reg a, .reg b, .rm256 c, .const d])
+  | .vextractf64x4 a b c => (78, [.rm256 a, .reg b, .const c])
 
 private noncomputable def AvxOperation.decoders {w : AvxWidth} :
     List (List (AvxField w) → Option (AvxOperation w)) := [
@@ -607,8 +701,19 @@ private noncomputable def AvxOperation.decoders {w : AvxWidth} :
   fun | [.rm a, .rm b] => some (.addps a b) | _ => none,
   fun | [.rm a, .rm b] => some (.movdqu a b) | _ => none,
   fun | [.rm a, .rm b] => some (.movdqa a b) | _ => none,
-  fun | [.rm a, .rm b] => some (.paddd a b) | _ => none,
+  fun | [.reg a, .rmW n b] => some (.movToAvx n a b) | _ => none,
+  fun | [.rmW n a, .reg b] => some (.movFromAvx n a b) | _ => none,
+  fun | [.width n, .rm a, .rm b] => some (.padd n a b) | _ => none,
+  fun | [.width n, .rm a, .rm b] => some (.pcmpeq n a b) | _ => none,
   fun | [.rm a, .rm b] => some (.pshufb a b) | _ => none,
+  fun | [.rm a, .rm b] => some (.pand a b) | _ => none,
+  fun | [.rm a, .rm b] => some (.pandn a b) | _ => none,
+  fun | [.rm a, .rm b] => some (.por a b) | _ => none,
+  fun | [.rm a, .rm b] => some (.pxor a b) | _ => none,
+  fun | [.width n, .rm a, .shc b] => some (.psll n a b) | _ => none,
+  fun | [.width n, .rm a, .shc b] => some (.psrl n a b) | _ => none,
+  fun | [.width n, .rm a, .rm b] => some (.punpckl n a b) | _ => none,
+  fun | [.width n, .rm a, .rm b] => some (.punpckh n a b) | _ => none,
   fun | [.rm a, .rm b, .const c] => some (.pshufd a b c) | _ => none,
   fun | [.rm a, .rm b, .const c] => some (.palignr a b c) | _ => none,
   fun | [.rm a, .rm b, .const c] => some (.pblendw a b c) | _ => none,
@@ -616,21 +721,32 @@ private noncomputable def AvxOperation.decoders {w : AvxWidth} :
   fun | [.reg a, .rmW n b] => some (.vmovIn n a b) | _ => none,
   fun | [.rmW n a, .reg b] => some (.vmovOut n a b) | _ => none,
   fun | [.reg a, .reg b] => some (.vmovq a b) | _ => none,
-  fun | [] => some (.vzeroupper) | _ => none,
+  fun | [] => some .vzeroupper | _ => none,
   fun | [.rm128 a, .rm128 b] => some (.sha256rnds2 a b) | _ => none,
   fun | [.rm128 a, .rm128 b] => some (.sha256msg1 a b) | _ => none,
   fun | [.rm128 a, .rm128 b] => some (.sha256msg2 a b) | _ => none,
   fun | [.rm a, .rm b] => some (.vmovdqu32 a b) | _ => none,
   fun | [.rm a, .rm b] => some (.vmovdqa32 a b) | _ => none,
-  fun | [.rm a, .rm b, .rm c] => some (.vpaddd a b c) | _ => none,
-  fun | [.rm a, .rm b, .const c] => some (.vprord a b c) | _ => none,
-  fun | [.rm a, .rm b, .const c] => some (.vpsrld a b c) | _ => none,
-  fun | [.rm a, .rm b, .rm c, .const d] => some (.vpternlogd a b c d) | _ => none,
+  fun | [.width n, .rm a, .rm b, .rm c] => some (.vpadd n a b c) | _ => none,
+  fun | [.width n, .rm a, .rm b, .rm c] => some (.vpcmpeq n a b c) | _ => none,
+  fun | [.width n, .rm a, .rm b, .rm c] => some (.vperm n a b c) | _ => none,
+  fun | [.width n, .rm a, .rm b, .const c] => some (.vpror n a b c) | _ => none,
+  fun | [.width n, .rm a, .rm b, .rm c, .const d] => some (.vpternlog n a b c d) | _ => none,
   fun | [.rm a, .rm b, .rm c] => some (.vpshufb a b c) | _ => none,
   fun | [.rm a, .rm b, .rm c, .const d] => some (.vshufps a b c d) | _ => none,
-  fun | [.rm a, .rm b, .rm c] => some (.vpermi2q a b c) | _ => none,
-  fun | [.rm a, .rm b, .rm c] => some (.vpermi2d a b c) | _ => none,
-  fun | [.rm a, .rm b, .rm256 c, .const d] => some (.vinserti64x4 a b c d) | _ => none,
+  fun | [.width n, .rm a, .rm b, .rm c] => some (.vpermi2 n a b c) | _ => none,
+  fun | [.rm512 a, .rm512 b, .rm256 c, .const d] => some (.vinserti64x4 a b c d) | _ => none,
+  fun | [.width n, .rm a, .rm b, .shc c] => some (.vpsll n a b c) | _ => none,
+  fun | [.width n, .rm a, .rm b, .shc c] => some (.vpsrl n a b c) | _ => none,
+  fun | [.rm a, .rm b, .rm c] => some (.vpand a b c) | _ => none,
+  fun | [.rm a, .rm b, .rm c] => some (.vpandn a b c) | _ => none,
+  fun | [.rm a, .rm b, .rm c] => some (.vpor a b c) | _ => none,
+  fun | [.rm a, .rm b, .rm c] => some (.vpxor a b c) | _ => none,
+  fun | [.width n, .rm a, .rm b, .rm c] => some (.vpunpckl n a b c) | _ => none,
+  fun | [.width n, .rm a, .rm b, .rm c] => some (.vpunpckh n a b c) | _ => none,
+  fun | [.rm256 a, .rm256 b, .rm256 c, .const d] => some (.vperm2i128 a b c d) | _ => none,
+  fun | [.rm a, .rm b, .const c] => some (.pclmulqdq a b c) | _ => none,
+  fun | [.rm a, .rm b, .rm c, .const d] => some (.vpclmulqdq a b c d) | _ => none,
   fun | [.reg a, .reg b, .rm c] => some (.vaddsd a b c) | _ => none,
   fun | [.reg a, .reg b, .rm c] => some (.vsubsd a b c) | _ => none,
   fun | [.reg a, .reg b, .rm c] => some (.vmulsd a b c) | _ => none,
@@ -640,16 +756,15 @@ private noncomputable def AvxOperation.decoders {w : AvxWidth} :
   fun | [.reg a, .rm b] => some (.vucomisd a b) | _ => none,
   fun | [.reg a, .reg b, .rmW n c] => some (.vcvtsi2sd n a b c) | _ => none,
   fun | [.regW n a, .rm b] => some (.vcvttsd2si n a b) | _ => none,
-  fun | [.reg a, .reg b, .rm c] => some (.vpand a b c) | _ => none,
-  fun | [.reg a, .reg b, .rm c] => some (.vpxor a b c) | _ => none,
-  fun | [.reg a, .reg b, .rm c] => some (.vpcmpeqd a b c) | _ => none,
-  fun | [.reg a, .reg b, .const c] => some (.vpsrlq a b c) | _ => none,
-  fun | [.reg a, .reg b, .const c] => some (.vpsllq a b c) | _ => none,
   fun | [.reg a, .reg b, .rm c] => some (.vaddpd a b c) | _ => none,
   fun | [.reg a, .reg b, .rm c] => some (.vsubpd a b c) | _ => none,
   fun | [.reg a, .reg b, .rm c] => some (.vmulpd a b c) | _ => none,
   fun | [.reg a, .reg b, .rm c] => some (.vfmadd231pd a b c) | _ => none,
   fun | [.reg a, .rm128 b] => some (.vbroadcastsd a b) | _ => none,
+  (match w with
+  | .W128 => fun | [.reg a, .rm128 b] => some (.vcvtps2pd a b) | _ => none
+  | .W256 => fun | [.reg a, .rm128 b] => some (.vcvtps2pd a b) | _ => none
+  | .W512 => fun | [.reg a, .rm256 b] => some (.vcvtps2pd a b) | _ => none),
   fun | [.reg a, .reg b, .rm c] => some (.vunpcklpd a b c) | _ => none,
   fun | [.reg a, .reg b, .rm c] => some (.vunpckhpd a b c) | _ => none,
   fun | [.reg a, .reg b, .rm128 c, .const d] => some (.vinsertf128 a b c d) | _ => none,
@@ -658,11 +773,7 @@ private noncomputable def AvxOperation.decoders {w : AvxWidth} :
   fun | [.reg a, .reg b, .rm c] => some (.vpandq a b c) | _ => none,
   fun | [.reg a, .reg b, .rm c] => some (.vpxorq a b c) | _ => none,
   fun | [.reg a, .reg b, .rm256 c, .const d] => some (.vinsertf64x4 a b c d) | _ => none,
-  fun | [.rm256 a, .reg b, .const c] => some (.vextractf64x4 a b c) | _ => none,
-  match w with
-  | .W128 => fun | [.reg a, .rm128 b] => some (.vcvtps2pd a b) | _ => none
-  | .W256 => fun | [.reg a, .rm128 b] => some (.vcvtps2pd a b) | _ => none
-  | .W512 => fun | [.reg a, .rm256 b] => some (.vcvtps2pd a b) | _ => none
+  fun | [.rm256 a, .reg b, .const c] => some (.vextractf64x4 a b c) | _ => none
 ]
 
 private noncomputable def AvxOperation.decode {w : AvxWidth} (p : Nat × List (AvxField w)) :
@@ -798,8 +909,10 @@ deriving instance Lean.ToExpr for AddrExpr
 deriving instance Lean.ToExpr for RegOrMem
 deriving instance Lean.ToExpr for AvxRegOrMem
 deriving instance Lean.ToExpr for Operand
+deriving instance Lean.ToExpr for ZfCond
 deriving instance Lean.ToExpr for CondCode
 deriving instance Lean.ToExpr for ShiftCountExpr
+deriving instance Lean.ToExpr for AvxShiftCount
 deriving instance Lean.ToExpr for RelRegOrMem
 deriving instance Lean.ToExpr for PrefetchLevel
 deriving instance Lean.ToExpr for Operation
@@ -807,3 +920,5 @@ deriving instance Lean.ToExpr for AvxOperation
 deriving instance Lean.ToExpr for Instr
 
 end
+
+end Kraken.X64

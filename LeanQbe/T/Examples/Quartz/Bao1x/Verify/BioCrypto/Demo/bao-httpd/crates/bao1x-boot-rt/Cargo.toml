@@ -1,0 +1,22 @@
+[package]
+name = "bao1x-boot-rt"
+version = "0.1.0"
+edition = "2024"
+description = "Bare-metal Baochip-1x (Dabao) RV32IMAC startup runtime, Instruction-#1 WDT auto-recovery, clocks, TickTimer, soft-reboot-to-boot1, and Ed25519ph UF2 packer"
+
+[features]
+default = ["entry", "panic-reboot"]
+# Provides `_entry` (0x6006_0300), `_start` (0x6006_0400 / 0x6100_0000), and `_trap_entry` on riscv32.
+entry = []
+# Provides a default `#[panic_handler]` on riscv32 that NEVER feeds WDT, drains briefly to DUART,
+# and triggers `soft_reboot_to_boot1()` (with WDT as unconditional hardware fallback).
+panic-reboot = []
+# When enabled, `build.rs` selects `bao1x_sram.x` (0x6100_0000) instead of `bao1x.x` (0x6006_0000).
+sram-boot = []
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+
+[[example]]
+name = "wdt_canary"
+path = "examples/wdt_canary.rs"

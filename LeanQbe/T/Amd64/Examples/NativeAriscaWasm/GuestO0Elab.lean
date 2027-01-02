@@ -35,6 +35,7 @@ namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Elab
 meta section
 
 open Lean Elab Command Meta
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Rega InlineMeta
 open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
 
@@ -481,13 +482,13 @@ private def mkResOk (env : LowerEnv) (cE : Lean.Expr) (nv nl ip : Nat) : Lean.Ex
   mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) tupTy tup
 
 private def mkAppendDir (c1 c2 : Lean.Expr) : Lean.Expr :=
-  mkApp3 (Lean.mkConst ``List.append [.zero]) (Lean.mkConst ``_root_.Directive) c1 c2
+  mkApp3 (Lean.mkConst ``List.append [.zero]) (Lean.mkConst ``Kraken.X64.Directive) c1 c2
 
 private def mkConsDir (d cs : Lean.Expr) : Lean.Expr :=
-  mkApp3 (Lean.mkConst ``List.cons [.zero]) (Lean.mkConst ``_root_.Directive) d cs
+  mkApp3 (Lean.mkConst ``List.cons [.zero]) (Lean.mkConst ``Kraken.X64.Directive) d cs
 
 private structure LowerOut where
-  code : List _root_.Directive
+  code : List Kraken.X64.Directive
   codeE : Lean.Expr
   nv : Nat
   nl : Nat
@@ -770,7 +771,7 @@ private partial def proveBlocks (env : LowerEnv) {sig : List (List Ty)}
         defs defsE vw vwE ft ftE fwd fwdE fwdTgts fwdTgtsE
       let lblDir := x64RawIsa.frame.label (lname env.fn lid)
       let lblDirE := mkApp4 (Lean.mkConst ``FrameIsa.label)
-        (Lean.mkConst ``Reg64) (Lean.mkConst ``_root_.Directive)
+        (Lean.mkConst ``Reg64) (Lean.mkConst ``Kraken.X64.Directive)
         (mkApp (Lean.mkConst ``Isa.frame) env.rawIsaC)
         (mkApp2 (Lean.mkConst ``lname) env.fnE (mkNatLit lid))
       let codeE := mkAppendDir (mkConsDir lblDirE bOut.codeE) rOut.codeE
@@ -793,7 +794,7 @@ private def proveLowerFlatFnChunked (auxNs : Name) (mf : TFlatFn)
     (rawIsaC hC extC mfC codeC : Lean.Expr) (plan : ExprPlan mf.rs) : CoreM Name := do
   let natTy := Lean.mkConst ``Nat
   let boolTy := Lean.mkConst ``Bool
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let listDirTy := mkApp (Lean.mkConst ``List [.zero]) dirTy
   let p3Ty := pTy natTy natTy
   let p2Ty := pTy natTy p3Ty
@@ -823,7 +824,7 @@ private def proveLowerFlatFnChunked (auxNs : Name) (mf : TFlatFn)
   let (bOut, _) ← (proveExpr env plan mf.as.length ve0 ve0C [] le0E mf.as.length 0 0
     st0 st0C none ft0E .empty fwd0E .empty tgts0E).run 0
   let lblDirE := mkApp4 (Lean.mkConst ``FrameIsa.label)
-    (Lean.mkConst ``Reg64) (Lean.mkConst ``_root_.Directive)
+    (Lean.mkConst ``Reg64) (Lean.mkConst ``Kraken.X64.Directive)
     (mkApp (Lean.mkConst ``Isa.frame) rawIsaC) (Lean.toExpr mf.name)
   let nilTblE := mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.CallTable)
   let proE := mkApp4 (Lean.mkConst ``fnPrologueSave) rawIsaC hC extC nilTblE
@@ -889,7 +890,7 @@ private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm 
   let mf : TFlatFn := ⟨f.name, as', rs', mFinal⟩
   let ext := TFlat.ext mf.body
   let rawIsa : Isa := { x64Isa with postPair? := none }
-  let (hRaw, code) : Hints Reg64 RegMm CondCode × List _root_.Directive ← do
+  let (hRaw, code) : Hints Reg64 RegMm CondCode × List Kraken.X64.Directive ← do
     let h0 : Hints Reg64 RegMm CondCode := spillHintsFn rawIsa mf.toFn
     match Rega.lowerFlatFn rawIsa h0 ext mf with
     | .ok c => pure (h0, c)
@@ -915,7 +916,7 @@ private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm 
     let natTy := tys.natTy
     let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
     let extTy := Lean.mkConst ``LeanQbe.T.Rega.Ext
-    let dirTy := Lean.mkConst ``_root_.Directive
+    let dirTy := Lean.mkConst ``Kraken.X64.Directive
     let listDirTy := mkApp (Lean.mkConst ``List [.zero]) dirTy
     let excCodeTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero]) (Lean.mkConst ``String) listDirTy
     let rawIsaC := Lean.mkConst (kitNs ++ `x64RawIsa)

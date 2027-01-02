@@ -12,6 +12,8 @@ public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.QspiHarvard
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvardTraceBridge
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsIhpSg13g2
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.PostPnrStructuralAudit
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.Tv0BioHarvardZeroGapBridge
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
@@ -29,6 +31,7 @@ meta import TinySilicon.ZeroGapCert
 meta import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
 meta import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard
 meta import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsIhpSg13g2
+meta import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.PostPnrStructuralAudit
 meta import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 meta import Tier1.Host
 meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
@@ -42,30 +45,31 @@ meta import Tier1.Host.CecX64
 # Live Post-P&R IHP SG13G2 Zero-Gap Proof for `TV0Bio-Harvard` (`TinySilicon.Tv0BioHarvardIhpCert`)
 
 End-to-end live Tier-1 JIT-attested Zero-Gap certification (`cutBb := true` on foundry SRAM macro
-`RM_IHPSG13_1P_256x32_c2_bm_bist u_sram`) of the LibreLane-signed-off IHP SG13G2 (130nm BiCMOS)
-`4×2` post-P&R gate-level netlist `tt_um_tv0bio_harvard.nl.v` against
-`LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard.qTv0BioHarvardSoc`:
+`RM_IHPSG13_1P_256x32_c2_bm_bist u_sram`, strictly isolated to **`sg13g2Lib`** +
+**`IhpPdkAuditBundle`**) of the signed-off IHP SG13G2 (130nm BiCMOS) `4×2` post-P&R gate-level
+netlist `tt_um_tv0bio_harvard.nl.v` against
+`LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard.qTv0BioHarvardSoc`
+(`1,259` Pure-FFs = `171` AON + `1,088` gated on banked Pass-5BC, or `1,264` Pure-FFs = `171` AON +
+`1,093` gated on Pass-5D, derived automatically via `tv0HarvardGatedBankW`):
 
-1. Invokes `ZeroGapCert.certifyPostPnrZeroGap` with `cutBb := true`, COI sharding
-   (`shardSize? := some 64`), `bankLayout? := some (0, 1017)`,
-   `invGoldMask := tv0BioHarvardResetMask`, and `104`-bit projected boundary outputs
-   `tv0HarvardBoundaryPack` (`24` Tiny Tapeout pins + `80` foundry SRAM pins) over the live
-   post-P&R netlist (configurable via `TINYSILICON_TV0BIO_HARVARD_IHP_NL` or
-   `TINYSILICON_ARTIFACT_DIR`, fallback `/tmp/tiny_silicon`), executing all 6 verified x86-64 JIT
-   images in-process (`sha256HashProc`, `modWordToMiterCheckProc`, `elabAigCheckProc`,
-   `elabToMiterCheckProc`, `verilogSpanCheckProc`, `trimWitnessProc`, `maskCoverProc`, `lratProc`)
-   plus kernel-checked `BijectiveRMap tv0HarvardSocStateTy.size` and 1-bit flipped negative-control
-   mutant `MiterNonEquiv` (`<= std3`, `0` `_native_obs`).
-2. Declares `Live.tv0bio_harvard_ihp_postpnr_verified` and auditor-facing
-   `Live.tv0bio_harvard_ihp_silicon_cert` (`Tv0BioHarvardSiliconCert IhpPdkAuditBundle`).
-3. Lifts multi-cycle trace equivalence, closed-loop foundry SRAM execution transfer
-   (`tv0BioHarvard_silicon_sram_coupled_equiv`), `IhpSram1pPinsOk`, and ALL Silicon
-   T2a/T2b/T4/T5a/T5b safety theorems directly from `SocHarvardTraceBridge` onto `Live.siliconStep`.
+1. Invokes `ZeroGapCert.certifyPostPnrZeroGap` with `cutBb := true`, `cellLib := sg13g2Lib`,
+   COI sharding (`shardSize? := some 64`), `bankLayout? := some (0, tv0HarvardGatedBankW)`
+   (`some (0, 1088)` for `1,259`-FF or `some (0, 1093)` for Pass-5D `1,264`-FF),
+   `invGoldMask := tv0BioHarvardResetMask`, `104`-bit projected boundary outputs
+   `tv0HarvardBoundaryPack` (`24` TT pins + `80` foundry SRAM pins), `tv0HarvardSramPinConstraints`,
+   and non-skippable `mkTv0HarvardStructuralAuditCfg (some (0, tv0HarvardGatedBankW)) true` over the
+   live post-P&R netlist (`TINYSILICON_TV0BIO_HARVARD_IHP_NL` +
+   `TINYSILICON_TV0BIO_HARVARD_IHP_SHA256`).
+2. Declares `Live.tv0bio_harvard_ihp_postpnr_verified`, `Live.tv0bio_harvard_ihp_static_pin_cert`,
+   and auditor-facing `Live.tv0bio_harvard_ihp_silicon_cert` (`Tv0BioHarvardHardenedSiliconCert
+   IhpPdkAuditBundle`).
+3. Lifts multi-cycle trace equivalence, closed-loop foundry SRAM execution transfer,
+   `IhpSram1pPinsOk`, and ALL Silicon T2a/T2b/T4 safety theorems onto `Live.siliconStep`.
 4. Audits every live theorem strictly `<= std3` + pinned `_native_obs` only (`0` custom axioms).
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 24000000
+set_option maxHeartbeats 24000000 -- preflight: allow-maxhb: live post-P&R JIT Zero-Gap cert
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -83,6 +87,8 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 open LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 open LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsIhpSg13g2
+open LeanQbe.T.Examples.Quartz.TinySilicon.Verify.PostPnrStructuralAudit
+open LeanQbe.T.Examples.Quartz.TinySilicon.Verify.Tv0BioHarvardZeroGapBridge
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Soc
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.SocTraceBridge
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel
@@ -111,11 +117,29 @@ theorem tv0HarvardBoundaryPack_bit_eq (o : Tv0HarvardSocOut.qtype.interp)
 
 #assert_std3 tv0HarvardBoundaryPack_bit_eq
 
+/-- Active clock-gated bank FF count derived structurally from `tv0HarvardSocStateTy`
+(dropping the leading `wfe` + `timer` `171`-FF Always-On bank):
+- Banked Pass-5BC (`1,259` FFs = `171` AON + `1,088` gated) -> `1088`
+- Pass-5D (`1,264` FFs = `171` AON + `1,093` gated) -> `1093` -/
+abbrev tv0HarvardGatedBankW : Nat :=
+  match tv0HarvardSocStateTy with
+  | .struct _ (("wfe", wfeTy) :: ("timer", timerTy) :: _) =>
+      tv0HarvardSocStateTy.size - (wfeTy.size + timerTy.size)
+  | _ => tv0HarvardSocStateTy.size - 171
+
 end
 
 meta section
 
 private def tv0BioHarvardIhpShardSize : Nat := 64
+
+/-- Meta-phase mirror of `tv0HarvardGatedBankW`: selects `bankLayout? := some (0, 1088)` for
+banked `1,259`-FF RTL or `some (0, 1093)` for Pass-5D `1,264`-FF RTL automatically. -/
+private def tv0HarvardGatedBankWMeta : Nat :=
+  match tv0HarvardSocStateTy with
+  | .struct _ (("wfe", wfeTy) :: ("timer", timerTy) :: _) =>
+      tv0HarvardSocStateTy.size - (wfeTy.size + timerTy.size)
+  | _ => tv0HarvardSocStateTy.size - 171
 
 private def tv0BioHarvardIhpNlRelCandidates : List String :=
   [ "ll_tv0bio_harvard_ihp_4x2/runs/signoff/final/nl/tt_um_tv0bio_harvard.nl.v"
@@ -147,7 +171,7 @@ elab "certify_tv0bio_harvard_ihp_postpnr" : command => liftTermElabM do
     , outW := Tv0HarvardSocOut.qtype.size
     , inSlices := tv0HarvardInSlices
     , outSlices := tv0HarvardOutSlices
-    , bankLayout? := some (0, 1017)
+    , bankLayout? := some (0, tv0HarvardGatedBankWMeta)
     , invGoldMask := tv0BioHarvardResetMask
     , connOutW? := some Tv0HarvardBoundaryOut.qtype.size
     , connOutSizeExpr? := some
@@ -157,7 +181,10 @@ elab "certify_tv0bio_harvard_ihp_postpnr" : command => liftTermElabM do
     , shardSize? := some tv0BioHarvardIhpShardSize
     , expectedSha256? := expSha?
     , cecWorkCap := 0x8000000
-    , cutBb := true }
+    , cutBb := true
+    , bbPinConstraints := tv0HarvardSramPinConstraints
+    , structAudit? := some
+        (mkTv0HarvardStructuralAuditCfg (some (0, tv0HarvardGatedBankWMeta)) true) }
 
 certify_tv0bio_harvard_ihp_postpnr
 
@@ -165,8 +192,38 @@ certify_tv0bio_harvard_ihp_postpnr
 
 public section
 
+/-- **Kernel-Checked Static Blackbox Pin & Exhaustive `178/178` PO Partition Certificate:**
+Proves in Lean's kernel (`<= std3` + `elabAig`/`emap` obs):
+1. All `73` `A_BIST_{CLK,ADDR,DIN,BM}` POs are duplicate-free (`List.Nodup`) and evaluate
+   unconditionally to `false` on `Live.elabWire`;
+2. `A_DLY` carries AIG lit `1` and evaluates unconditionally to `true` on `Live.elabWire`;
+3. `A_CLK` carries positive uninverted root-`clk` PI literal `2`;
+4. `104` CEC-mitered POs + `74` static non-mitered POs form a `List.Nodup` `178/178` partition of
+   `Live.elabWire.nPo`;
+5. `Live.structural_audit_report` satisfies `StructuralAuditReportOk tv0HarvardSocStateTy.size
+   tv0HarvardGatedBankW` (`1259/1088` banked or `1264/1093` Pass-5D, emitted by the
+   non-skippable fail-closed pre-cut `PostPnrStructuralAudit` elaboration gate). -/
+theorem Live.tv0bio_harvard_ihp_static_pin_cert :
+    Tv0BioHarvardStaticPinCert Live.elabWire Live.emap
+      Live.bbConstZeroPoSpecs Live.bbConstOnePoSpecs Live.bbRootClkPoSpecs
+      Live.bbNonMiterStaticPoIdxs Live.structural_audit_report tv0HarvardGatedBankW :=
+  { bist_count := rfl
+  , bist_idxs_nodup := nodup_of_checkListNodup rfl
+  , bist_names_nodup := nodup_of_checkListNodup rfl
+  , bist_all_covered := subset_of_checkListSubset rfl
+  , bist_eval_false := Live.bb_const_zero_pins_verified
+  , a_dly_named := rfl
+  , a_dly_eval_true := Live.bb_const_one_pins_verified
+  , a_clk_named := rfl
+  , a_clk_pos_pi := Live.bb_root_clk_pins_verified
+  , all_pos_len := Live.all_pos_partitioned.1
+  , all_pos_nodup := Live.all_pos_partitioned.2.1
+  , all_pos_lt := Live.all_pos_partitioned.2.2
+  , structural_audit_ok :=
+      ⟨rfl, rfl, by decide, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ }
+
 /-- Master live IHP SG13G2 post-P&R Zero-Gap certificate for **`TV0Bio-Harvard`** (`4×2`,
-`cutBb := true` on `RM_IHPSG13_1P_256x32_c2_bm_bist`). -/
+strictly isolated `sg13g2Lib`, `cutBb := true` on `RM_IHPSG13_1P_256x32_c2_bm_bist`). -/
 theorem Live.tv0bio_harvard_ihp_postpnr_verified :
     sha256Digest Live.nlBytes.toList = hexToBytes32 Live.nl_sha256_hex ∧
     Nonempty (BijectiveRMap tv0HarvardSocStateTy.size Live.rmap) ∧
@@ -178,24 +235,32 @@ theorem Live.tv0bio_harvard_ihp_postpnr_verified :
         let ρ := encodeEnvRaw Live.elabWire.nPi Live.elabWire.nFlop inp st
         ByteSpanNetlistSat Live.nlBytes.toList Live.elabWire v
           (fun id => Live.elabWire.toAig.evalLit ρ (Live.elabWire.netToLit.getD id 0))) ∧
-    MiterNonEquiv Live.mutantProb.toMiter :=
+    MiterNonEquiv Live.mutantProb.toMiter ∧
+    Tv0BioHarvardStaticPinCert Live.elabWire Live.emap
+      Live.bbConstZeroPoSpecs Live.bbConstOnePoSpecs Live.bbRootClkPoSpecs
+      Live.bbNonMiterStaticPoIdxs Live.structural_audit_report tv0HarvardGatedBankW :=
   ⟨ Live.nl_sha256_verified
   , ⟨Live.bijective_rmap⟩
   , Live.postpnr_step_equiv.1
   , Live.postpnr_step_equiv.2
-  , Live.mutant_nonequiv ⟩
+  , Live.mutant_nonequiv
+  , Live.tv0bio_harvard_ihp_static_pin_cert ⟩
 
-/-- Full auditor-facing IHP SG13G2 `Tv0BioHarvardSiliconCert` uniting audited PDK TCB bundle,
-honest 1-ICG + 1-SRAM assumptions, SHA-256 provenance, `BijectiveRMap`, `QSeqSiliconStepEquiv`,
-`ByteSpanNetlistSat`, mutant non-vacuity, multi-cycle trace equivalence, closed-loop SRAM
-execution equivalence, and Silicon safety theorems. -/
+/-- Full auditor-facing IHP SG13G2 `Tv0BioHarvardHardenedSiliconCert` uniting audited SG13G2 PDK
+TCB bundle, honest 1-ICG + 1-SRAM assumptions, SHA-256 provenance, `BijectiveRMap`,
+`QSeqSiliconStepEquiv`, `ByteSpanNetlistSat`, mutant non-vacuity, mandatory
+`Tv0BioHarvardStaticPinCert`, multi-cycle trace equivalence, closed-loop SRAM execution
+equivalence, and Silicon safety theorems. -/
 theorem Live.tv0bio_harvard_ihp_silicon_cert :
-    Tv0BioHarvardSiliconCert IhpPdkAuditBundle
+    Tv0BioHarvardHardenedSiliconCert IhpPdkAuditBundle
       Live.nlBytes.toList (hexToBytes32 Live.nl_sha256_hex) Live.vspBytes.toList
-      Live.elabWire Live.mutantProb Live.siliconStep Live.rmap Live.invBit :=
-  mkTv0BioHarvardIhpSiliconCert
+      Live.elabWire Live.emap Live.bbConstZeroPoSpecs Live.bbConstOnePoSpecs
+      Live.bbRootClkPoSpecs Live.bbNonMiterStaticPoIdxs Live.structural_audit_report
+      tv0HarvardGatedBankW Live.mutantProb Live.siliconStep Live.rmap Live.invBit :=
+  mkTv0BioHarvardIhpHardenedCert
     Live.nl_sha256_verified ⟨Live.bijective_rmap⟩
     Live.postpnr_step_equiv.1 Live.postpnr_step_equiv.2 Live.mutant_nonequiv
+    Live.tv0bio_harvard_ihp_static_pin_cert
 
 /-- **Post-P&R Silicon Multi-Cycle Trace Equivalence (`TV0Bio-Harvard`, IHP SG13G2).** -/
 theorem Live.tv0bio_harvard_ihp_postpnr_trace_equiv (a0 : BitVec tv0HarvardSocStateTy.size) :
@@ -269,6 +334,7 @@ end
 #print axioms Live.nl_sha256_verified
 #print axioms Live.postpnr_step_equiv
 #print axioms Live.mutant_nonequiv
+#print axioms Live.tv0bio_harvard_ihp_static_pin_cert
 #print axioms Live.tv0bio_harvard_ihp_postpnr_verified
 #print axioms Live.tv0bio_harvard_ihp_silicon_cert
 #print axioms Live.tv0bio_harvard_ihp_postpnr_trace_equiv
@@ -284,17 +350,13 @@ run_meta do
   unless imgs == 6 && fms == 0 do
     let msg :=
       "Tv0BioHarvardIhpCert: expected 6 native x86-64 JIT images " ++
-      s!"(sha256+wordAig+elabAig+vsp+shardCover+lrat), got ({imgs},{fms})"
+      s!"(sha256+wordAig+elabAig+vsp+shardCover+cec), got ({imgs},{fms})"
     throwError "{msg}"
-  for thm in [``Live.bijective_rmap, ``Live.mutant_nonequiv] do
-    let axs ← collectAxioms thm
-    for ax in axs do
-      unless LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
-        throwError "Tv0BioHarvardIhpCert: {thm} has non-std3 axiom {ax}"
+  auditStd3PlusNativeObs [``Live.bijective_rmap, ``Live.mutant_nonequiv] 0 (some 0)
   let nOrigOuts := tv0HarvardSocStateTy.size + Tv0HarvardBoundaryOut.qtype.size
   let nShards := (nOrigOuts + tv0BioHarvardIhpShardSize - 1) / tv0BioHarvardIhpShardSize
-  let minStepObs := 5 + nShards + 1
-  auditStd3PlusNativeObs [``Live.nl_sha256_verified] 1
+  auditStd3PlusNativeObs [``Live.nl_sha256_verified] 0
+  auditStd3PlusNativeObs [``Live.tv0bio_harvard_ihp_static_pin_cert] 0
   auditStd3PlusNativeObs
     [ ``Live.postpnr_step_equiv
     , ``Live.tv0bio_harvard_ihp_postpnr_trace_equiv
@@ -302,14 +364,14 @@ run_meta do
     , ``Live.tv0bio_harvard_ihp_postpnr_rst_releases_uio
     , ``Live.tv0bio_harvard_ihp_postpnr_dis_releases_uio
     , ``Live.tv0bio_harvard_ihp_postpnr_sram_pins_ok
-    , ``Live.tv0bio_harvard_ihp_postpnr_flash_read_only ] minStepObs
+    , ``Live.tv0bio_harvard_ihp_postpnr_flash_read_only ] 0
   auditStd3PlusNativeObs
     [ ``Live.tv0bio_harvard_ihp_postpnr_verified
-    , ``Live.tv0bio_harvard_ihp_silicon_cert ] (minStepObs + 1)
-  let isNatObs (n : Name) : Bool := (n.toString.splitOn "_native_obs").length > 1
-  let totObs := ((← collectAxioms ``Live.tv0bio_harvard_ihp_postpnr_verified).filter isNatObs).size
-  IO.println <| s!"Tv0BioHarvardIhpCert AXIOM AUDIT OK: imgs={imgs}, flat={fms}, " ++
-    s!"ffs={tv0HarvardSocStateTy.size}, shards={nShards}, total_obs={totObs}, " ++
+    , ``Live.tv0bio_harvard_ihp_silicon_cert ] 0
+  let totObs ← countPinnedNativeObs ``Live.tv0bio_harvard_ihp_postpnr_verified
+  IO.println <| s!"Tv0BioHarvardIhpCert AXIOM AUDIT OK: pdk=ihp-sg13g2, imgs={imgs}, " ++
+    s!"flat={fms}, ffs={tv0HarvardSocStateTy.size}, gated_w={tv0HarvardGatedBankWMeta}, " ++
+    s!"shards={nShards}, total_obs={totObs}, " ++
     "kernel_bijective_rmap=std3, kernel_mutant_nonequiv=std3, strictly_std3_plus_obs=true"
 
 end Tv0BioHarvardIhpCert

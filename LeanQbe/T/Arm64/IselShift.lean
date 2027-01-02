@@ -28,7 +28,7 @@ public section
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-! ## 1. Shifted-Register ALU (`ADD_s`/`SUB_s`/`AND_s`/`ORR_s`/`EOR_s`) -/
 

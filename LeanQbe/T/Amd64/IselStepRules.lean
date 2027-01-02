@@ -26,6 +26,8 @@ public section
 
 namespace LeanQbe.T.Amd64
 
+open Kraken.X64
+
 attribute [bv_bit_simp] getLsbD_take getLsbD_drop getLsbD_replaceLow
 
 /-! ## 1. Shared x64 `Frame`, `RegZmms`, and `Program.wp` combinators -/

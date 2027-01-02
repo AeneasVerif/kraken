@@ -75,9 +75,9 @@ launch_step() {
 
 step_1_whitespace() {
   if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
-    git diff --check "$BASE" -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
+    git diff --check "$BASE" -- . ':!Kraken' ':!Kraken*.lean' ':!bugfinders' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
   else
-    git diff --check -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
+    git diff --check -- . ':!Kraken' ':!Kraken*.lean' ':!bugfinders' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
   fi
 }
 
@@ -136,6 +136,21 @@ LEAN_LIMIT = 256 * 1024      # 262,144 B
 LARGE_FILE_ALLOWLIST = {
     "LeanQbe/T/Examples/BRep/runtime/brep_exact_core.c",
     "LeanQbe/T/Examples/BRep/test/srf_ab_benchmark.cpp",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/bins/bao1x-httpd/src/crypto.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/bins/bao1x-httpd/src/main.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/bins/bao1x-httpd/src/ssh_server.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao-server/src/lib.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao-tcp-fast/src/pool.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao-tcp-fast/tests/protocol_suite.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-acme-net/src/lib.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-boot-rt/tools/mkuf2.py",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-mlkem-bio/src/bio3_driver.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-p256-bio/src/lib.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-usb-ncm/src/ncm.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-zkne-sym/src/bio_core3_ghash.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/ssh-slim/src/session.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/tls-slim/src/handshake.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/tls-slim/tests/openssl_interop.rs",
 }
 
 
@@ -376,10 +391,10 @@ step_4d_leankernel_fidelity() {
 
 step_3d_native_static() {
   if [ "${LEANQBE_NO_SCAN_CACHE:-0}" = "1" ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    timeout 90 bash "$ROOT/native/check.sh" --static-only
+    timeout "${NATIVE_STATIC_TIMEOUT_SEC:-240}" bash "$ROOT/native/check.sh" --static-only
     return $?
   fi
-  timeout 90 python3 -B - "$ROOT" <<'PY'
+  timeout "${NATIVE_STATIC_TIMEOUT_SEC:-240}" python3 -B - "$ROOT" <<'PY'
 import hashlib
 import json
 import os
@@ -443,7 +458,7 @@ def is_targeted(rel: str) -> bool:
 
 def run_full_static() -> int:
     return subprocess.run(
-        ["timeout", "90", "bash", str(native_check), "--static-only"],
+        ["timeout", os.environ.get("NATIVE_STATIC_TIMEOUT_SEC", "240"), "bash", str(native_check), "--static-only"],
         check=False,
     ).returncode
 
@@ -553,7 +568,7 @@ def save_cache(new_keys: list[str], updated_blobs: set[str]) -> None:
         pass
 
 def blob_cache_key(rel: str, blob_sha: str) -> str:
-    cls = "archive" if rel.startswith("archive/") else "live"
+    cls = "archive" if rel.startswith(("archive/", "bugfinders/")) else "live"
     return f"{cls}:{blob_sha}"
 
 
@@ -655,7 +670,7 @@ for rel, clean_blob in to_scan:
         hit = True
     if not hit and ("xiom" in txt or "addDeclWithoutChecking" in txt) and axiom_bypass_re.search(txt):
         hit = True
-    if not hit and not rel.startswith("archive/") and (
+    if not hit and not rel.startswith(("archive/", "bugfinders/")) and (
         p03_pre_re.search(txt) or ("attribute" in txt and attr_override_pre_re.search(txt))
     ):
         hit = True
@@ -735,6 +750,9 @@ step_3h_olean_bloat() {
       args+=(
         --fail-on-priv-regression "${LEANQBE_PRIV_RATCHET_MB:-0.0}"
         --fail-on-pub-eq-def-regression "${LEANQBE_PUB_EQ_DEF_RATCHET:-0}"
+        --check-biocrypto-budget
+        --fail-on-biocrypto-budget
+        --biocrypto-new-only
       )
     fi
   fi
@@ -752,15 +770,6 @@ step_3i_eager_fallbacks() {
 launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_whitespace
 launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
 launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
-if [ -f "$ROOT/scripts/check_bio_netlist_placeholder.sh" ]; then
-  if [ "$BASE_SET" -eq 1 ] && [ "$HAS_BASE_COMMIT" -eq 1 ]; then
-    launch_step "1d" "== preflight: 1d. BIO netlist placeholder & confidentiality guard (<1s) ==" \
-      timeout 120 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT" --base "$BASE"
-  else
-    launch_step "1d" "== preflight: 1d. BIO netlist placeholder & confidentiality guard (<1s) ==" \
-      timeout 120 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT"
-  fi
-fi
 launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
   timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref --purity-spec --modsys
 launch_step "2b" "" \

@@ -168,13 +168,13 @@ private theorem execBioDatapath_preserves_nonMem (cid : CoreId) (shared : BioSha
       intro st' sh1 h; exact ih () sh st' sh1 h
     | nonmem_load _ _ _ _ ih =>
       intro st' sh1 h; exact ih _ _ sh st' sh1 h
-    | @nonmem_store _ addr bits v _ ih =>
+    | nonmem_store _ addr bs _ ih =>
       intro st' sh1 h
       have hmid := ih _ _ st' sh1 h
       have hstep :
-          let sh0 := if bits == 8 then bioWriteByte cid sh addr (v.setWidth 8)
-            else if bits == 16 then bioWriteHalf cid sh addr (v.setWidth 16)
-            else bioWriteWord32 cid sh addr (v.setWidth 32)
+          let sh0 := if bs.length == 1 then bioWriteByte cid sh addr (BitVec.ofBytes 8 bs)
+            else if bs.length == 2 then bioWriteHalf cid sh addr (BitVec.ofBytes 16 bs)
+            else bioWriteWord32 cid sh addr (BitVec.ofBytes 32 bs)
           sh0.fifos = sh.fifos ∧ sh0.gpio = sh.gpio ∧ sh0.eventBits = sh.eventBits ∧
           sh0.fifoEvents = sh.fifoEvents ∧ sh0.filter = sh.filter ∧ sh0.irqCfg = sh.irqCfg ∧
           (∀ c' : CoreId, c' ≠ cid → sh0.imems.get c' = sh.imems.get c') := by
@@ -187,7 +187,8 @@ private theorem execBioDatapath_preserves_nonMem (cid : CoreId) (shared : BioSha
         hmid.2.2.2.1.trans hstep.2.2.2.1, hmid.2.2.2.2.1.trans hstep.2.2.2.2.1,
         hmid.2.2.2.2.2.1.trans hstep.2.2.2.2.2.1,
         fun c' hne => (hmid.2.2.2.2.2.2 c' hne).trans (hstep.2.2.2.2.2.2 c' hne)⟩
-    | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _ | undefined _ =>
+    | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _
+    | nonmem_rmw _ _ _ _ _ _ | undefined _ =>
       intro _ _ h; simp [evalBioEffects] at h
   unfold execBioDatapath execBioDatapathOp at h; dsimp only at h
   cases he : evalBioEffects cid shared _ with

@@ -26,6 +26,8 @@ public section
 
 namespace LeanQbe.T.Bootstrap0
 
+open Kraken.X64
+
 namespace PrintDir0
 
 private theorem u32Sub1Lt (n : UInt32) (h : n ≠ 0) : (n - 1).toNat < n.toNat := by

@@ -29,6 +29,7 @@ section
 
 namespace LeanQbeTest.T.WasmBulkMemArm64
 
+open Kraken.AArch64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
 open Kraken (Labels)

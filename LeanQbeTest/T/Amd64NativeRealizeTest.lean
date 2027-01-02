@@ -247,7 +247,7 @@ theorem doubleBump_end_to_end_scc (img : CodeImage)
 /-! ## 6. The Build Hypothesis Is Satisfiable -/
 
 /-- The certificate's code as its literal chunk directives (computable). -/
-def twoCode : _root_.Program := chunksCode twoCert.chunks
+def twoCode : Kraken.X64.Program := chunksCode twoCert.chunks
 
 theorem twoCert_code_eq : twoCert.code = twoCode := rfl
 

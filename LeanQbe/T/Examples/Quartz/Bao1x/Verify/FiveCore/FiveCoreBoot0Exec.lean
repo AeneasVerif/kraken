@@ -1856,7 +1856,12 @@ private theorem rx_doLoad_sound {env : MmioEnv 32} {t0 : Nat} {x : BitVec 32}
             intro k a b; unfold Kraken.require_access; dsimp only; split <;> rfl
           rw [hReq]
           rcases hCase with ⟨hNone, hV, hL⟩ | ⟨raw, hSome, hV, hL⟩
-          · rw [hNone]; simp only [evalEffectsMmio, MachineData.setReg, hV, hL]
+          · rw [hNone]
+            have hW : mw.bytes * 8 = mw.bits := by rcases hMw with rfl | rfl | rfl <;> rfl
+            have hR : ∀ x : BitVec mw.bits,
+                BitVec.ofBytes mw.bits (x.toBytes mw.bytes) = x := fun x =>
+              BitVec.ofInt_ofBytes_toBytes mw.bits mw.bytes (by omega) x
+            simp only [evalEffectsMmio, MachineData.setReg, hW, hR, hV, hL]
           · rw [hSome]; simp only [evalEffectsMmio, MachineData.setReg, hV, hL]
         rcases hMw with rfl | rfl | rfl <;> cases signed <;>
         · unfold execDecoded Instr.interp Operation.interp MemExpr.eval ConstExpr.interp!
@@ -2026,7 +2031,18 @@ private theorem rx_doStore_sound {env : MmioEnv 32} {t0 : Nat} {x : BitVec 32}
             intro k a b; unfold Kraken.require_access; dsimp only; split <;> rfl
           rw [hReq]
           rcases hCase with ⟨hNone, hD, hL⟩ | ⟨⟨raw, hSome⟩, hD, hL⟩
-          · rw [hNone]; simp only [evalEffectsMmio, hD, hL]
+          · rw [hNone]
+            have hW : mw.bytes * 8 = mw.bits := by rcases hMw with rfl | rfl | rfl <;> rfl
+            have hB : BitVec.ofBytes 32 ((val.setWidth mw.bits).toBytes mw.bytes) =
+                (val.setWidth mw.bits).zeroExtend 32 := by
+              unfold BitVec.ofBytes BitVec.toBytes BitVec.zeroExtend
+              rw [ofBytes_toBytes]
+              dsimp only [Int.take]
+              apply BitVec.eq_of_toNat_eq
+              simp only [BitVec.toNat_ofInt, BitVec.toNat_setWidth, BitVec.toInt_eq_toNat_cond]
+              rcases hMw with rfl | rfl | rfl <;> dsimp only [MemWidth.bytes, MemWidth.bits] <;>
+                (split <;> have := (val.setWidth _).isLt <;> omega)
+            simp only [evalEffectsMmio, Int.toBytes_length, hW, hB, hD, hL]
           · rw [hSome]; simp only [evalEffectsMmio, hD, hL]
         rcases hMw with rfl | rfl | rfl <;>
         · unfold execDecoded Instr.interp Operation.interp MemExpr.eval ConstExpr.interp!

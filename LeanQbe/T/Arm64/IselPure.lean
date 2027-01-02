@@ -27,7 +27,7 @@ namespace LeanQbe.T.Arm64
 
 @[expose] public section
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-! ## 1. Structural PC-Independence Predicates -/
 
@@ -35,7 +35,7 @@ def isPureCE : ConstExpr → Bool
   | .int64 _ => true
   | .add a b | .sub a b => isPureCE a && isPureCE b
   | .pg_hi21 a | .lo12 a => isPureCE a
-  | .label _ | .before_current_instruction | .after_current_instruction => false
+  | .label _ | .after_current_instruction => false
 
 def isPureExtOrImm : ExtOrImmReg → Bool
   | .ext _ => true

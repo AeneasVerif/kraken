@@ -33,6 +33,7 @@ Invoked via `lake env lean --run tools/roundtrip_audit/RoundtripX64.lean <mode> 
 
 set_option autoImplicit false
 
+open Kraken.X64
 open LeanQbe.T LeanQbeTest.T.AsmLift LeanQbeTest.T.AsmLiftX64
 
 private def profileBCfg : OptConfig :=

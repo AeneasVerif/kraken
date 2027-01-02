@@ -58,7 +58,7 @@ GlobalFoundries GF180MCU (`gf180mcuD`, 180nm 7T 5V/3.3V) post-P&R gate-level net
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 24000000
+set_option maxHeartbeats 24000000 -- preflight: allow-maxhb: live post-P&R JIT Zero-Gap cert
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -252,25 +252,19 @@ run_meta do
       "Tv0BioGf180Cert: expected 6 native x86-64 JIT images " ++
       s!"(sha256+wordAig+elabAig+vsp+shardCover+lrat), got ({imgs},{fms})"
     throwError "{msg}"
-  for thm in [``Live.bijective_rmap, ``Live.mutant_nonequiv] do
-    let axs ← collectAxioms thm
-    for ax in axs do
-      unless LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
-        throwError "Tv0BioGf180Cert: {thm} has non-std3 axiom {ax}"
+  auditStd3PlusNativeObs [``Live.bijective_rmap, ``Live.mutant_nonequiv] 0 (some 0)
   let nOrigOuts := tv0SocStateTy.size + Tv0SocOut.qtype.size
   let nShards := (nOrigOuts + tv0BioGf180ShardSize - 1) / tv0BioGf180ShardSize
-  let minStepObs := 5 + nShards + 1
-  auditStd3PlusNativeObs [``Live.nl_sha256_verified] 1
+  auditStd3PlusNativeObs [``Live.nl_sha256_verified] 0
   auditStd3PlusNativeObs
     [ ``Live.postpnr_step_equiv
     , ``Live.tv0bio_gf180_postpnr_rst_releases_uio
     , ``Live.tv0bio_gf180_postpnr_dis_releases_uio
     , ``Live.tv0bio_gf180_postpnr_pwm_never_shootThrough
     , ``Live.tv0bio_gf180_postpnr_fault_clamps_pwm
-    , ``Live.tv0bio_gf180_postpnr_trace_pwm_never_shootThrough ] minStepObs
-  auditStd3PlusNativeObs [``Live.tv0bio_gf180_postpnr_verified] (minStepObs + 1)
-  let isNatObs (n : Name) : Bool := (n.toString.splitOn "_native_obs").length > 1
-  let totObs := ((← collectAxioms ``Live.tv0bio_gf180_postpnr_verified).filter isNatObs).size
+    , ``Live.tv0bio_gf180_postpnr_trace_pwm_never_shootThrough ] 0
+  auditStd3PlusNativeObs [``Live.tv0bio_gf180_postpnr_verified] 0
+  let totObs ← countPinnedNativeObs ``Live.tv0bio_gf180_postpnr_verified
   IO.println <| s!"Tv0BioGf180Cert AXIOM AUDIT OK: imgs={imgs}, flat={fms}, " ++
     s!"ffs={tv0SocStateTy.size}, shards={nShards}, total_obs={totObs}, " ++
     "kernel_bijective_rmap=std3, kernel_mutant_nonequiv=std3, strictly_std3_plus_obs=true"

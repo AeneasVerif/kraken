@@ -544,7 +544,8 @@ local syntax (name := lcnfC0FfiCmd) "lcnf_c0_ffi!" : command
 
 private meta def elabLcnfC0Ffi : Lean.Elab.Command.CommandElab := fun _ => do
   if !(LeanQbe.T.Frontend.C0.getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
-    let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    let hdrPath ← LeanQbe.T.Frontend.C0.resolveRepoFilePath "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    let hdr ← IO.FS.readFile hdrPath
     Lean.modifyEnv fun env => LeanQbe.T.Frontend.C0.c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
   LeanQbe.T.Frontend.C0.elabC0Module (some `lcnfFfi) lcnfC0FfiSrc (exits := [])
     (forceExpose := true) (emitWf := true)

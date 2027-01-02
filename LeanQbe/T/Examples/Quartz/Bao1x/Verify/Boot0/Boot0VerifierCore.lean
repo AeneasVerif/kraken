@@ -1591,8 +1591,10 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
               MemWidth.bytes]
             rw [hB]; simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl)]
-            rw [hNone]; dsimp only [evalEffectsMmio]
-            rw [hPc, pc64_add_nat, bv32_setWidth_self, bv32_zeroExtend_self]
+            rw [hNone]
+            dsimp only [evalEffectsMmio, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+            rw [hPc, pc64_add_nat, bv32_setWidth_self, Int.toBytes_length,
+              BitVec.ofInt_ofBytes_toBytes 32 4 rfl]
           · cases hRs2 : sym.regs.get rs2 with
             | none => exact hasOrderedMmio_cons_head ev hOrd
             | some v =>
@@ -1630,7 +1632,16 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
               MemWidth.bytes]
             rw [hB]; simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl)]
-            rw [hNone]; dsimp only [evalEffectsMmio]; rw [hPc, pc64_add_nat]
+            rw [hNone]; dsimp only [evalEffectsMmio]
+            have hB16 : ∀ b : BitVec 16, BitVec.ofBytes 32 (b.toBytes 2) = b.zeroExtend 32 :=
+              fun b => by
+                unfold BitVec.ofBytes BitVec.toBytes BitVec.zeroExtend
+                rw [ofBytes_toBytes]
+                dsimp only [Int.take]
+                apply BitVec.eq_of_toNat_eq
+                simp only [BitVec.toNat_ofInt, BitVec.toNat_setWidth, BitVec.toInt_eq_toNat_cond]
+                split <;> have := b.isLt <;> omega
+            rw [Int.toBytes_length, hB16, hPc, pc64_add_nat]
           · cases hRs2 : sym.regs.get rs2 with
             | none => exact hasOrderedMmio_cons_head ev hOrd
             | some v =>
@@ -1667,7 +1678,16 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
               MemWidth.bytes, isAligned]
             rw [hB]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl)]
-            rw [hNone]; dsimp only [evalEffectsMmio]; rw [hPc, pc64_add_nat]
+            rw [hNone]; dsimp only [evalEffectsMmio]
+            have hB8 : ∀ b : BitVec 8, BitVec.ofBytes 32 (b.toBytes 1) = b.zeroExtend 32 :=
+              fun b => by
+                unfold BitVec.ofBytes BitVec.toBytes BitVec.zeroExtend
+                rw [ofBytes_toBytes]
+                dsimp only [Int.take]
+                apply BitVec.eq_of_toNat_eq
+                simp only [BitVec.toNat_ofInt, BitVec.toNat_setWidth, BitVec.toInt_eq_toNat_cond]
+                split <;> have := b.isLt <;> omega
+            rw [Int.toBytes_length, hB8, hPc, pc64_add_nat]
           · cases hRs2 : sym.regs.get rs2 with
             | none => exact hasOrderedMmio_cons_head ev hOrd
             | some v =>
@@ -1709,8 +1729,10 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
               MemWidth.bytes]
             rw [hB]; simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
-            rw [hNone]; dsimp only [evalEffectsMmio]
-            rw [hPc, pc64_add_nat, bv32_signExtend_self, bv32_zeroExtend_self]
+            rw [hNone]
+            dsimp only [evalEffectsMmio, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+            rw [hPc, pc64_add_nat, BitVec.ofInt_ofBytes_toBytes 32 4 rfl,
+              bv32_signExtend_self, bv32_zeroExtend_self]
           · split at hStep
             · rename_i hRom; injection hStep with hEq; subst hEq
               let addr := base + imm.toBitVec.setWidth 32
@@ -1772,7 +1794,9 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
               MemWidth.bytes]
             rw [hB]; simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
-            rw [hNone]; dsimp only [evalEffectsMmio]; rw [hPc, pc64_add_nat]
+            rw [hNone]
+            dsimp only [evalEffectsMmio, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+            rw [BitVec.ofInt_ofBytes_toBytes 16 2 rfl, hPc, pc64_add_nat]
           · split at hStep
             · rename_i hRom; injection hStep with hEq; subst hEq
               let addr := base + imm.toBitVec.setWidth 32
@@ -1834,7 +1858,9 @@ private theorem symExecMem_sound (r8 : Nat → UInt8) (r16 : Nat → BitVec 16) 
             MemWidth.bytes, isAligned]
           rw [hB]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
           rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
-          rw [hNone]; dsimp only [evalEffectsMmio]; rw [hPc, pc64_add_nat]
+          rw [hNone]
+          dsimp only [evalEffectsMmio, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+          rw [BitVec.ofInt_ofBytes_toBytes 8 1 rfl, hPc, pc64_add_nat]
         · split at hStep
           · rename_i hRom; injection hStep with hEq; subst hEq
             let addr := base + imm.toBitVec.setWidth 32

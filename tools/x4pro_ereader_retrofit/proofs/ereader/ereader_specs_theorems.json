@@ -1,0 +1,351 @@
+{
+  "suite_id": "EREADER-M9-DRIVER-SPECS",
+  "title": "Lean 4 E-Reader Functional Driver Specifications & Machine-Checked Proofs (5 Pillars)",
+  "target_device": "XTEink X4 Pro Replacement PCB Family (BaoInk-X4P & TTInk-X4P)",
+  "timestamp_utc": "2026-12-25T06:12:16Z",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ereader/EReaderDriverSpecsProof.lean",
+  "proof_sha256": "962a77162f383f9302f5ae8c728c159fbc0874c9d1574468f78df866d0eccfe0",
+  "olean_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ereader/.olean/EReaderDriverSpecsProof.olean",
+  "olean_sha256": "f7b0a905fe03d21b14550319ff71c117b44084c7e0d36264f3a9de9d9fc67c5d",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ereader/check_ereader_specs.sh",
+  "log_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ereader/ereader_specs_check.log",
+  "lean_toolchain": "leanprover/lean4:nightly-2026-12-07",
+  "lean_version": "Lean (version 4.38.0-nightly-2026-12-07, x86_64-unknown-linux-gnu, commit 6cb9bf8b09f224acd014db1b28f06c7608bc102b, Release)",
+  "compiler_flags": [
+    "-DwarningAsError=true"
+  ],
+  "axiom_policy": "<= std3 ([propext, Classical.choice, Quot.sound]); 0 sorry, 0 admit, 0 native_decide, 0 bv_decide, 0 custom axioms, 0 unsafe, 0 warnings; verified with BOTH #assert_std3 AND #print axioms",
+  "elapsed_seconds": 38,
+  "public_theorem_count": 28,
+  "pillar_counts": {
+    "1_EPD_Window_Geometry_And_Rotations": 5,
+    "2_EPD_AntiGhosting_Policy_TSSET_And_DTM1": 6,
+    "3_Gray4_Bitplanes_And_Atkinson_Dithering": 3,
+    "4_FAT32_CycleSafety_LBA_And_USB_MSC_Mutex": 6,
+    "5_Touch_Debounce_BookSync_And_Sleep_Safety": 7,
+    "Master_Capstone_Certificate": 1
+  },
+  "theorems": [
+    {
+      "name": "EReaderDriverSpecs.ssd1677AlignWindow_covers_rect",
+      "short_name": "ssd1677AlignWindow_covers_rect",
+      "pillar": "1_EPD_Window_Geometry_And_Rotations",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Covers [x, x+w) x [y, y+h) with 8-pixel aligned [x0, x1_excl) <= 800 and y1_excl <= 480."
+    },
+    {
+      "name": "EReaderDriverSpecs.ssd1677AlignWindow_exact_bytes_bounded",
+      "short_name": "ssd1677AlignWindow_exact_bytes_bounded",
+      "pillar": "1_EPD_Window_Geometry_And_Rotations",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves exact partial-window RAM stream ((x1_excl - x0)/8)*h is >= 1 and <= 48,000 B plane buffer."
+    },
+    {
+      "name": "EReaderDriverSpecs.uc8279_ptl_gate_offset_in_bounds",
+      "short_name": "uc8279_ptl_gate_offset_in_bounds",
+      "pillar": "1_EPD_Window_Geometry_And_Rotations",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves shifted UC8279 gate window [y+120, y+h+120) lies strictly inside [120, 600) TRES bounds."
+    },
+    {
+      "name": "EReaderDriverSpecs.epd_rotate180_involution",
+      "short_name": "epd_rotate180_involution",
+      "pillar": "1_EPD_Window_Geometry_And_Rotations",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves 180-degree pixel rotation on Fin 800 x Fin 480 is a strict involution and bijection."
+    },
+    {
+      "name": "EReaderDriverSpecs.epd_portrait_landscape_bijection",
+      "short_name": "epd_portrait_landscape_bijection",
+      "pillar": "1_EPD_Window_Geometry_And_Rotations",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves 90-degree (Fin 480 x Fin 800 -> Fin 800 x Fin 480) and 270-degree transforms are two-sided inverses."
+    },
+    {
+      "name": "EReaderDriverSpecs.epdSmartStep_fastStreak_bounded",
+      "short_name": "epdSmartStep_fastStreak_bounded",
+      "pillar": "2_EPD_AntiGhosting_Policy_TSSET_And_DTM1",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves fastStreak <= maxFast holds across every epdSmartStep refresh transition."
+    },
+    {
+      "name": "EReaderDriverSpecs.epdSmartStep_no_infinite_fast_without_scrub",
+      "short_name": "epdSmartStep_no_infinite_fast_without_scrub",
+      "pillar": "2_EPD_AntiGhosting_Policy_TSSET_And_DTM1",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves any run of maxFast + 1 refreshes executes at least one HALF or FULL anti-ghosting charge-scrub."
+    },
+    {
+      "name": "EReaderDriverSpecs.epdSmartStep_temp_jump_forces_scrub",
+      "short_name": "epdSmartStep_temp_jump_forces_scrub",
+      "pillar": "2_EPD_AntiGhosting_Policy_TSSET_And_DTM1",
+      "axioms": [
+        "propext"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves |temp_c - lastScrubTemp| >= 5 never emits FAST, resets fastStreak = 0, and re-anchors lastScrubTemp."
+    },
+    {
+      "name": "EReaderDriverSpecs.epdSmartStep_dtm1_ghost_free_invariant",
+      "short_name": "epdSmartStep_dtm1_ghost_free_invariant",
+      "pillar": "2_EPD_AntiGhosting_Policy_TSSET_And_DTM1",
+      "axioms": [],
+      "std3_asserted": true,
+      "summary": "Proves dtm1OldPlane == displayedFrame == fbTarget after every FULL/HALF/FAST step (ghost-free differential drive)."
+    },
+    {
+      "name": "EReaderDriverSpecs.epdSmartRun_trace_invariants",
+      "short_name": "epdSmartRun_trace_invariants",
+      "pillar": "2_EPD_AntiGhosting_Policy_TSSET_And_DTM1",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Inductive lift proving fastStreak <= maxFast and dtm1OldPlane == displayedFrame across arbitrary multi-step traces."
+    },
+    {
+      "name": "EReaderDriverSpecs.epd_tsset_clamp_in_safe_operating_range",
+      "short_name": "epd_tsset_clamp_in_safe_operating_range",
+      "pillar": "2_EPD_AntiGhosting_Policy_TSSET_And_DTM1",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves clampTemp in [-10, 50] C and lossless 8-bit two's-complement TSSET encode/decode round-trip."
+    },
+    {
+      "name": "EReaderDriverSpecs.gray4_planes_bijection",
+      "short_name": "gray4_planes_bijection",
+      "pillar": "3_Gray4_Bitplanes_And_Atkinson_Dithering",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves two-sided bijection between Fin 4 grayscale levels and (LSB, MSB) dual bitplanes."
+    },
+    {
+      "name": "EReaderDriverSpecs.atkinson_weights_bounded_conservation",
+      "short_name": "atkinson_weights_bounded_conservation",
+      "pillar": "3_Gray4_Bitplanes_And_Atkinson_Dithering",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves |6*(e/8)| <= (3/4)|e| <= |e| (strictly < |e| for e != 0) and 6-neighbor sum in [-486, 741] subset int16_t."
+    },
+    {
+      "name": "EReaderDriverSpecs.atkinson_threshold_monotonic",
+      "short_name": "atkinson_threshold_monotonic",
+      "pillar": "3_Gray4_Bitplanes_And_Atkinson_Dithering",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves clampU8, quantGray4, and gray4LevelU8 are monotonically non-decreasing with clamped error <= 43."
+    },
+    {
+      "name": "EReaderDriverSpecs.fat32Walk_terminates_and_rejects_cycles",
+      "short_name": "fat32Walk_terminates_and_rejects_cycles",
+      "pillar": "4_FAT32_CycleSafety_LBA_And_USB_MSC_Mutex",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves fat32Walk terminates in <= maxClusters hops and returns .error .corruptCycle on any cyclic/unterminated FAT."
+    },
+    {
+      "name": "EReaderDriverSpecs.fat32Walk_exact_on_acyclic_chain",
+      "short_name": "fat32Walk_exact_on_acyclic_chain",
+      "pillar": "4_FAT32_CycleSafety_LBA_And_USB_MSC_Mutex",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves fat32Walk recovers the exact k-cluster list on any valid chain <= maxClusters and proves chain.Nodup."
+    },
+    {
+      "name": "EReaderDriverSpecs.fat32ClusterToLba_no_u32_overflow_and_injective",
+      "short_name": "fat32ClusterToLba_no_u32_overflow_and_injective",
+      "pillar": "4_FAT32_CycleSafety_LBA_And_USB_MSC_Mutex",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves zero UInt32 wrap/overflow and strict injectivity of fat32ClusterToLba on validated BPB bounds."
+    },
+    {
+      "name": "EReaderDriverSpecs.storage_fat32_usb_msc_mutual_exclusion",
+      "short_name": "storage_fat32_usb_msc_mutual_exclusion",
+      "pillar": "4_FAT32_CycleSafety_LBA_And_USB_MSC_Mutex",
+      "axioms": [
+        "propext"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves !(fat32Mounted && usbMscActive) invariance and zero-IO rejection of FAT32 ops during USB MSC."
+    },
+    {
+      "name": "EReaderDriverSpecs.storageMutexRun_trace_invariant",
+      "short_name": "storageMutexRun_trace_invariant",
+      "pillar": "4_FAT32_CycleSafety_LBA_And_USB_MSC_Mutex",
+      "axioms": [
+        "propext"
+      ],
+      "std3_asserted": true,
+      "summary": "Inductive trace lift proving FAT32 and USB MSC are mutually exclusive across arbitrary command sequences."
+    },
+    {
+      "name": "EReaderDriverSpecs.mscPartialSectorRmw_frame_property",
+      "short_name": "mscPartialSectorRmw_frame_property",
+      "pillar": "4_FAT32_CycleSafety_LBA_And_USB_MSC_Mutex",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves partial-sector RMW updates [off, off+len) exactly and leaves all other bytes in 512-byte sector bit-identical."
+    },
+    {
+      "name": "EReaderDriverSpecs.gt911_transform_800x480_in_bounds",
+      "short_name": "gt911_transform_800x480_in_bounds",
+      "pillar": "5_Touch_Debounce_BookSync_And_Sleep_Safety",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves X4 Pro GT911 swapXY + flipY transform lands in (x < 800, y < 480) and is a bijection."
+    },
+    {
+      "name": "EReaderDriverSpecs.gt911_palm_rejection_and_gesture_determinism",
+      "short_name": "gt911_palm_rejection_and_gesture_determinism",
+      "pillar": "5_Touch_Debounce_BookSync_And_Sleep_Safety",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves contactCount > 4 forces .none and gesture classification is total and mutually exclusive across 7 classes."
+    },
+    {
+      "name": "EReaderDriverSpecs.button_debouncer_rejects_single_sample_glitch",
+      "short_name": "button_debouncer_rejects_single_sample_glitch",
+      "pillar": "5_Touch_Debounce_BookSync_And_Sleep_Safety",
+      "axioms": [],
+      "std3_asserted": true,
+      "summary": "Proves 2-sample hysteresis debouncer ignores any single-sample glitch while transitioning on 2-sample holds."
+    },
+    {
+      "name": "EReaderDriverSpecs.book_sync_sliding_window_idempotent",
+      "short_name": "book_sync_sliding_window_idempotent",
+      "pillar": "5_Touch_Debounce_BookSync_And_Sleep_Safety",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves C5_CMD_BOOK_BURST256 duplicate seqNum ACKs idempotently without offset drift and CRC mismatch NAKs cleanly."
+    },
+    {
+      "name": "EReaderDriverSpecs.bookSyncRun_trace_safety",
+      "short_name": "bookSyncRun_trace_safety",
+      "pillar": "5_Touch_Debounce_BookSync_And_Sleep_Safety",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Inductive stream lift proving writeOffset == storageBuf.length <= maxBookBytes across arbitrary burst streams."
+    },
+    {
+      "name": "EReaderDriverSpecs.ereader_sleep_low_batt_blocks_rush_loads",
+      "short_name": "ereader_sleep_low_batt_blocks_rush_loads",
+      "pillar": "5_Touch_Debounce_BookSync_And_Sleep_Safety",
+      "axioms": [
+        "propext",
+        "Classical.choice"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves vbatMv < 3100 forces wifiOn=false, touchOn=false, flBoostOn=false, frontlightPct=0 across all events."
+    },
+    {
+      "name": "EReaderDriverSpecs.ereader_sleep_wake_roundtrip_preserves_reading_state",
+      "short_name": "ereader_sleep_wake_roundtrip_preserves_reading_state",
+      "pillar": "5_Touch_Debounce_BookSync_And_Sleep_Safety",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Proves DEEP_STANDBY -> WAKE cuts standby rails during sleep and restores (bookId, pageIdx, fastStreak, vcomDc) losslessly."
+    },
+    {
+      "name": "EReaderDriverSpecs.ereader_driver_specs_master_certificate",
+      "short_name": "ereader_driver_specs_master_certificate",
+      "pillar": "Master_Capstone_Certificate",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_asserted": true,
+      "summary": "Top-level <= std3 master theorem conjoining all 5 e-reader functional driver specification pillars."
+    }
+  ]
+}

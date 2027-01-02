@@ -4,6 +4,7 @@ public import LeanQbe.T.Amd64.Isel
 public import LeanQbe.T.Amd64.IselVec
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Amd64.BlockLayout
+public import LeanQbe.T.Amd64.FoldLoadMulx
 public import LeanQbe.T.Legal
 
 /-!
@@ -19,7 +20,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 /-- True iff `x64Load`/`x64Store`/`x64Vload`/`x64Vstore` encodes `[base + disp]` in one
 displacement operand without scratch materialization. -/
@@ -58,7 +59,7 @@ def x64SupportsCmpMem : Ty → Bool
   supportsAddrZextIdx := x64SupportsAddrIdx
   supportsCmpMemZextIdx := x64SupportsCmpMem
   addrZextGprZOnly := true
-  postPair? := some x64LayoutDirs
+  postPair? := some (fun ds => foldLoadMulxDirs (x64LayoutDirs ds))
 
 /-- x86-64 vector ISA feature profile controlling packed `f64` legalization width. -/
 inductive X64FeatureProfile where

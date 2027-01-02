@@ -1,0 +1,45 @@
+# Tiny Tapeout project information (Config S — Variant A4)
+project:
+  title:        "TV0Bio-Harvard Lean-Verified RISC-V SoC + 1KB SRAM"
+  author:       "andreser"
+  discord:      ""
+  description:  "Formally verified (Lean 4 Zero-Gap) RV32EMC+Bitmanip Harvard SoC with 256x32 IHP SRAM, Word-0 Non-Aborting Early-Restart toggle (QSPI_CFG[13]), QSPI STREAM_HOLD, 8-cycle MulDiv, BIO/PIO, UART (ui[3]), and Sigma-Delta DAC/ADC"
+  language:     "Verilog"
+  clock_hz:     50000000
+  tiles:        "4x2"
+  top_module:   "tt_um_tv0bio_harvard"
+  source_files:
+    - "tt_um_tv0bio_harvard.v"
+
+pinout:
+  # Inputs
+  ui[0]: "BIO_IN[0] / SPI MISO (mode 10)"
+  ui[1]: "BIO_IN[1] / EXTI (zero UART_RX conflict)"
+  ui[2]: "ADC comparator in (default) / BIO_IN[2]"
+  ui[3]: "UART_RX (hw default uartRxSel=3; stock TT USB-UART) / BIO-Bus8 BCLK / BIO_IN[3]"
+  ui[4]: "BIO_IN[4] / optional UART_RX (uartRxSel=4; BCLK-free alternate)"
+  ui[5]: "FAULT_IN (default) / BIO_IN[5]"
+  ui[6]: "boot_mode[0] strap (sampled at reset)"
+  ui[7]: "boot_mode[1] strap (sampled at reset)"
+
+  # Outputs
+  uo[0]: "BIO_OUT[0] / status[0] / Flash CS0# (modes 01/10)"
+  uo[1]: "SPI SCK (modes 01/10) / BIO_OUT[1]"
+  uo[2]: "PSRAM CS_N (modes 01/10) / BIO_OUT[2]"
+  uo[3]: "SPI MOSI (mode 10) / BIO_OUT[3]"
+  uo[4]: "UART_TX (IO_CFG.uoFunc[0]=1) / BIO_OUT[4] / status[0]"
+  uo[5]: "BIO_OUT[8] / BIO_OUT[5] / status[1] / BIO-Bus8 BCLK drive"
+  uo[6]: "1-bit Sigma-Delta ADC feedback / BIO_OUT[9,6]"
+  uo[7]: "10-bit Sigma-Delta DAC / PWM / BIO_OUT[10,7]"
+
+  # Bidirectional pins
+  uio[0]: "QSPI Flash CS_N (stock) / QSPI IO0 (mode 01) / BIO[0]"
+  uio[1]: "QSPI IO0 (stock) / QSPI IO1 (mode 01) / BIO[1]"
+  uio[2]: "QSPI IO1 (stock) / QSPI IO2 (mode 01) / BIO[2]"
+  uio[3]: "QSPI SCK (stock) / QSPI IO3 (mode 01) / BIO[3]"
+  uio[4]: "QSPI IO2 (stock) / BIO[4]"
+  uio[5]: "QSPI IO3 (stock) / BIO[5]"
+  uio[6]: "QSPI PSRAM CS_N (stock) / BIO[6]"
+  uio[7]: "QSPI CS2_N (stock) / BIO[7]"
+
+yaml_version: 6

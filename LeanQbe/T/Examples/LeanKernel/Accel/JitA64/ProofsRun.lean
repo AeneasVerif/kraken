@@ -31,6 +31,7 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Arm64.Native
 open LeanQbe.T.Examples.LeanKernel.Accel
+open Kraken.AArch64
 
 public section
 

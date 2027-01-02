@@ -251,8 +251,9 @@ private theorem stepCoreCleanOp_sw_aligned_bd (cid : CoreId) (core : BioCoreStat
     dsimp only [Kraken.require_access]; split <;> rfl
   rw [hreq, mem_loadInt_empty_none_4_bd]
   dsimp only [evalBioEffects]
-  simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-    Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq]
+  rw [Int.toBytes_length]
+  simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+    Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32, BitVec.setWidth_eq]
   have hpc :
       (Int64.ofBitVec ((((core.pc &&& ~~~1#32) +
         BitVec.ofNat 32 sz) &&& ~~~1#32).zeroExtend 64)).toBitVec.setWidth 32 &&& ~~~1#32 =
@@ -305,8 +306,8 @@ private theorem stepCoreCleanOp_lw_aligned_bd (cid : CoreId) (core : BioCoreStat
     dsimp only [Kraken.require_access]; split <;> rfl
   rw [hreq, mem_loadInt_empty_none_4_bd]
   dsimp only [evalBioEffects]
-  simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-    Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, hrdne, Option.map_some,
+  simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+    Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, ofBytes_toBytes_32, hrdne, Option.map_some,
     show isFenceOp (.LW rd { base := base, offset := .int64 0 }) = false from rfl,
     RegFile.get_set_same _ hrd0 _, hcw, hdw]
   have hpc :

@@ -29,6 +29,7 @@ namespace LeanQbe.T.Arm64.Native
 
 open Std Std.ExtHashMap
 open Kraken (Labels)
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -56,13 +57,14 @@ branch/direct-call targets (while allowing `BLR`, gated by `ctCheckProgInd` + `i
   | .SBFM .. | .UBFM .. | .CLZ .. | .CLS .. | .RBIT .. | .REV .. | .REV16 .. | .EXTR ..
   | .MOVZ .. | .MOVK .. | .MOVN .. | .LSLV .. | .LSRV .. | .ASRV .. | .RORV .. | .CSEL ..
   | .CSINC .. | .CSINV .. | .CSNEG .. | .STUR .. | .STURB .. | .STURH .. | .CCMP_reg ..
-  | .CCMP_imm .. | .CCMN_reg .. | .CCMN_imm .. | .RET .. | .NOP | .PRFM .. => true
+  | .CCMP_imm .. | .CCMN_reg .. | .CCMN_imm .. | .RET .. | .NOP | .PRFM ..
+  | .DMB _ | .DSB _ | .ISB => true
 
 /-- Constant-time cleanliness for a single AArch64 Kraken directive. -/
 @[expose] public def ctDirClean : Arm64Dir → Bool
   | .instr i => ctOpClean i.operation
   | .label _ => true
-  | .byteArray _ | .word _ _ => false
+  | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
 
 /-- Decidable whole-program constant-time opcode cleanliness predicate. -/
 @[expose] public def ctOpCleanProg (prog : List Arm64Dir) : Bool := prog.all ctDirClean
@@ -78,7 +80,7 @@ public theorem ctOpCleanProg_implies_abiClean (prog : List Arm64Dir)
   have hclean : ctDirClean d = true := (List.all_eq_true.mp h) d hd
   cases d with
   | label _ => rfl
-  | byteArray _ | word _ _ => exact absurd hclean Bool.false_ne_true
+  | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact absurd hclean Bool.false_ne_true
   | instr i => exact ctOpClean_implies_opClean i.operation hclean
 #assert_std3 ctOpCleanProg_implies_abiClean
 
@@ -108,7 +110,7 @@ slots preserved; `X0..X30` and `NZCV` taken from `calPost`). -/
     slots := joinSlots a.slots b.slots }
 
 /-- Pure computable AArch64 configuration for the arch-parametric constant-time checker. -/
-@[expose, reducible] public def arm64CtCheckCfg : CtCheckCfg _root_.Instr ConstExpr CtEnv where
+@[expose, reducible] public def arm64CtCheckCfg : CtCheckCfg Instr ConstExpr CtEnv where
   dirClean := ctDirClean
   slots := CtEnv.slots
   slotInFrame := CtEnv.slotInFrame
@@ -143,7 +145,7 @@ slots preserved; `X0..X30` and `NZCV` taken from `calPost`). -/
 /-! ## 3. Whole-Program Multi-Step Constant-Time Soundness -/
 
 private theorem host_addrOf_succ_instr {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
-    {k : Nat} {ins : _root_.Instr}
+    {k : Nat} {ins : Instr}
     (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
     (hpk : h.prog[k]? = some (.instr ins)) :
     @Host.addrOf h (k + 1) = @Host.addrOf h k + Int64.ofNat 4 := by

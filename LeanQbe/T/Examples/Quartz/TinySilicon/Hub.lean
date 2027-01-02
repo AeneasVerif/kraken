@@ -4,6 +4,7 @@ public import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001Icg
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Ip.SafeGuard
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsGf180
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsIhpSg13cmos5l
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Pdk.StdCellsIhpSg13g2
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Ablations
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Core
@@ -45,6 +46,8 @@ public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.QspiV3
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SocV3
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SocV3TraceBridge
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SpecV3
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.PostPnrStructuralAudit
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.Tv0BioHarvardZeroGapBridge
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.ZeroGapBuilder
 
 /-! Subsystem hub re-exporting TinySilicon Tier-0 open-silicon MCU, PDK, emitter,

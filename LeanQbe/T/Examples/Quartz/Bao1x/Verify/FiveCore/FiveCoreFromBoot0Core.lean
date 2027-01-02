@@ -374,7 +374,7 @@ private def EffectsPc64 : Effects 32 → Prop
   | .nonmem_load dmem _ _ cont => ∀ v, EffectsPc64 (cont v dmem)
   | .nonmem_store dmem _ _ cont => EffectsPc64 (cont dmem)
   | .unimplemented _ | .gp_unaligned _ _ | .divide_error | .unaligned_sp _
-  | @Kraken.Effects.undefined _ _ _ _ _ => True
+  | .nonmem_rmw .. | @Kraken.Effects.undefined _ _ _ _ _ => True
 
 private theorem ite_effectsPc64 {c : Prop} [Decidable c] {a b : Effects 32}
     (ha : EffectsPc64 a) (hb : EffectsPc64 b) : EffectsPc64 (if c then a else b) := by
@@ -400,7 +400,7 @@ private theorem load_effectsPc64 (s : MachineData 32) (addr : BitVec 32) (mw : M
   refine require_access_effectsPc64 (acc := Kraken.Effects.require_read_access)
     (fun _ _ h => h) _ _ ?_
   cases Mem.loadInt s.dmem addr mw.bytes with
-  | none => intro v; exact hk v s
+  | none => intro bs; exact hk (.ofBytes mw.bits bs) s
   | some _ => exact hk _ s
 
 private theorem store_effectsPc64 (s : MachineData 32) (addr : BitVec 32) (mw : MemWidth)
@@ -460,9 +460,9 @@ private theorem evalEffectsMmio_pc64 (env : MmioEnv 32) (orig : MachineState 32)
   | require_read_access _ ok ih => exact ih () log hPc hEval
   | require_write_access _ ok ih => exact ih () log hPc hEval
   | require_exec_access _ ok ih => exact ih () log hPc hEval
-  | nonmem_load dmem addr bits cont ih =>
-    exact ih (env.mmioRead tick addr bits) dmem _ (hPc _) hEval
-  | nonmem_store dmem addr v cont ih =>
+  | nonmem_load dmem addr bytes cont ih =>
+    exact ih ((env.mmioRead tick addr (bytes * 8)).toBytes bytes) dmem _ (hPc _) hEval
+  | nonmem_store dmem addr bs cont ih =>
     exact ih dmem _ hPc hEval
   | unimplemented msg =>
     dsimp only [evalEffectsMmio] at hEval
@@ -473,7 +473,7 @@ private theorem evalEffectsMmio_pc64 (env : MmioEnv 32) (orig : MachineState 32)
   | gp_unaligned addr _ =>
     simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at hEval
     rcases hEval with ⟨rfl, _⟩; exact ⟨orig.data.csrs.mtvec &&& ~~~3#32, rfl⟩
-  | divide_error | unaligned_sp _ | undefined _ => cases hEval
+  | divide_error | unaligned_sp _ | nonmem_rmw _ _ _ _ _ _ | undefined _ => cases hEval
 
 private theorem stepB_effectsPc64 (img : ByteArray) (baseAddr : BitVec 32)
     (st : MachineState 32) (hIn : pcInImage baseAddr img.size st.pc) :

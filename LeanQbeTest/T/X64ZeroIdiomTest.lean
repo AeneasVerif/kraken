@@ -42,6 +42,7 @@ section
 
 namespace LeanQbeTest.T.X64ZeroIdiomTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.X64DirPreds
 

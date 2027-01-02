@@ -68,7 +68,7 @@ noncomputable def coreHarvardExecMirror (st : tv0CoreHarvardStateTy.interp) (ins
     (bioIn : BitVec 24) (cyc : BitVec 32) :
     tv0CoreHarvardStateTy.interp × Tv0CoreHarvardOut :=
   let (regs, pcHi, _halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, _) := st
-  let pc : BitVec 32 := pcHi ++ 0#1
+  let pc : BitVec 32 := (0#11 ++ pcHi) ++ 0#1
   let opc   := instrOpcode instr
   let rd    := instrRd instr
   let f3    := instrFunct3 instr
@@ -258,7 +258,7 @@ noncomputable def coreHarvardExecMirror (st : tv0CoreHarvardStateTy.interp) (ins
     if !instrOk then
       (regs, pcHi, 1#1, bioOut, bioDir, bioMask, 0#1, qwaitMsk, ())
     else
-      (regsUpd, nextPcFull.extractLsb' 1 31, 0#1, bioOutUpd, bioDirUpd, bioMaskUpd,
+      (regsUpd, nextPcFull.extractLsb' 1 20, 0#1, bioOutUpd, bioDirUpd, bioMaskUpd,
         qwReqUpd, qwMskUpd, ())
   let out : Tv0CoreHarvardOut :=
     { pc            := pc
@@ -290,16 +290,24 @@ noncomputable def coreHarvardExecMirror (st : tv0CoreHarvardStateTy.interp) (ins
 
 /-! ## 2. BitVec Algebra, Decode, & Register-Write Helpers (`<= std3`) -/
 
-private theorem bv32_reconstruct_even (x : BitVec 32) (h0 : x.getLsbD 0 = false) :
-    ((x.extractLsb' 1 31) ++ 0#1 : BitVec 32) = x := by
+private theorem bv32_reconstruct_even (x : BitVec 32)
+    (h0 : x.getLsbD 0 = false) (hXip : x.extractLsb' 21 11 = 0#11) :
+    ((0#11 ++ x.extractLsb' 1 20) ++ 0#1 : BitVec 32) = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_append]
   by_cases hiz : i = 0
   · subst hiz; simp only [show (0 : Nat) < 1 from by decide, ↓reduceIte]; exact h0.symm
   · have hlt : ¬(i < 1) := by omega
-    simp only [hlt, ↓reduceIte, BitVec.getLsbD_extractLsb']
-    have hlt31 : i - 1 < 31 := by omega
-    simp only [hlt31, decide_true, Bool.true_and]; congr 1; omega
+    simp only [hlt, ↓reduceIte]
+    by_cases hlo : i - 1 < 20
+    · simp only [hlo, ↓reduceIte, BitVec.getLsbD_extractLsb', decide_true, Bool.true_and]
+      congr 1; omega
+    · simp only [hlo, ↓reduceIte, BitVec.getLsbD_zero]
+      have hb := congrArg (fun v : BitVec 11 => v.getLsbD (i - 21)) hXip
+      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_zero,
+        show i - 21 < 11 by omega, decide_true, Bool.true_and,
+        show 21 + (i - 21) = i by omega] at hb
+      exact hb.symm
 
 private theorem bv32_add_even (a b : BitVec 32)
     (ha : a.getLsbD 0 = false) (hb : b.getLsbD 0 = false) :
@@ -318,13 +326,31 @@ private theorem bv32_add_even (a b : BitVec 32)
   have hsum : (a.toNat + b.toNat) % 2 ^ 32 % 2 = 0 := by omega
   rw [hsum]; rfl
 
-private theorem pcSeq_even (pcHi : BitVec 31) (isComp : BitVec 1) :
-    ((pcHi ++ 0#1 : BitVec 32) +
+private theorem pcSeq_even (pcHi : BitVec 20) (isComp : BitVec 1) :
+    (((0#11 ++ pcHi) ++ 0#1 : BitVec 32) +
       (if isComp == 1#1 then 2#32 else 4#32)).getLsbD 0 = false := by
   apply bv32_add_even
   · simp only [BitVec.getLsbD_append]; rfl
   · have h : isComp = 0#1 ∨ isComp = 1#1 := by revert isComp; decide
     rcases h with rfl | rfl <;> decide
+
+private theorem pcSeq_xip (pcHi : BitVec 20) (isComp : BitVec 1)
+    (hNoWrap : pcHi.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20) :
+    ((((0#11 ++ pcHi) ++ 0#1 : BitVec 32) +
+      (if isComp == 1#1 then 2#32 else 4#32)).extractLsb' 21 11) = 0#11 := by
+  have hpc := pcHi.isLt
+  have hVal : ((((0#11 ++ pcHi) ++ 0#1 : BitVec 32) +
+      (if isComp == 1#1 then 2#32 else 4#32))).toNat < 2 ^ 21 := by
+    have hc : isComp = 0#1 ∨ isComp = 1#1 := by clear hNoWrap hpc; revert isComp; decide
+    rcases hc with rfl | rfl <;> (
+      simp only [beq_self_eq_true, show (0#1 == 1#1) = false from rfl, Bool.false_eq_true,
+        ↓reduceIte, BitVec.toNat_add, BitVec.toNat_append, BitVec.toNat_ofNat,
+        Nat.shiftLeft_eq, Nat.pow_one, Nat.zero_mod, Nat.zero_mul, Nat.zero_or,
+          Nat.or_zero] at hNoWrap ⊢
+      omega)
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+  omega
 
 private theorem gprModify_proj_eq (regs : QVec (BitVec 32) 15) (j : Nat)
     (hj : j < 15) (wbVal : BitVec 32) :
@@ -352,9 +378,9 @@ private theorem bv11_cat_lo8 (b : BitVec 3) (lo : BitVec 8) :
   simp [hi]
 
 private theorem writeRegBio_mirror_eq
-    (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+    (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
-    (nextPc : BitVec 32) (hEven : nextPc.getLsbD 0 = false)
+    (nextPc : BitVec 32) (hEven : nextPc.getLsbD 0 = false) (hXip : nextPc.extractLsb' 21 11 = 0#11)
     (rd : BitVec 5) (wbVal : BitVec 32) :
     let wrGpr := rd.toNat < 16 && rd != 0#5
     let rdIdx4 := (rd.extractLsb' 0 4 - 1#4).toNat
@@ -378,10 +404,10 @@ private theorem writeRegBio_mirror_eq
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let s0 : Tv0ArchState := { coreHarvardStateToArch st with qwaitReq := false }
     coreHarvardStateToArch
-      (regsUpd, nextPc.extractLsb' 1 31, 0#1, bioOutUpd, bioDirUpd, bioMaskUpd,
+      (regsUpd, nextPc.extractLsb' 1 20, 0#1, bioOutUpd, bioDirUpd, bioMaskUpd,
         qwReqUpd, qwMskUpd, ()) =
       { Spec.writeRegBio s0 rd wbVal with pc := nextPc } := by
-  have hPc := bv32_reconstruct_even nextPc hEven
+  have hPc := bv32_reconstruct_even nextPc hEven hXip
   have hr : rd = 0#5 ∨ rd = 1#5 ∨ rd = 2#5 ∨ rd = 3#5 ∨ rd = 4#5 ∨ rd = 5#5 ∨ rd = 6#5 ∨
             rd = 7#5 ∨ rd = 8#5 ∨ rd = 9#5 ∨ rd = 10#5 ∨ rd = 11#5 ∨ rd = 12#5 ∨ rd = 13#5 ∨
             rd = 14#5 ∨ rd = 15#5 ∨ rd = 16#5 ∨ rd = 17#5 ∨ rd = 18#5 ∨ rd = 19#5 ∨
@@ -403,15 +429,16 @@ private theorem writeRegBio_mirror_eq
     exact gprModify_proj_eq regs _ (by decide) wbVal
 
 private theorem noWb_mirror_eq
-    (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+    (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
-    (nextPc : BitVec 32) (hEven : nextPc.getLsbD 0 = false) :
+    (nextPc : BitVec 32) (hEven : nextPc.getLsbD 0 = false) (hXip : nextPc.extractLsb' 21 11 =
+      0#11) :
     let st : tv0CoreHarvardStateTy.interp :=
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     coreHarvardStateToArch
-      (regs, nextPc.extractLsb' 1 31, 0#1, bioOut, bioDir, bioMask, 0#1, qwaitMsk, ()) =
+      (regs, nextPc.extractLsb' 1 20, 0#1, bioOut, bioDir, bioMask, 0#1, qwaitMsk, ()) =
       { coreHarvardStateToArch st with pc := nextPc, qwaitReq := false } := by
-  have hPc := bv32_reconstruct_even nextPc hEven
+  have hPc := bv32_reconstruct_even nextPc hEven hXip
   dsimp only [coreHarvardStateToArch]
   simp only [hPc]
   rfl
@@ -614,10 +641,12 @@ private theorem opc_disjoint_cases (opc : BitVec 7) :
 
 /-! ## 3. Per-Opcode `coreHarvardExecMirror` Refinement Lemmas (`<= std3`) -/
 
-private theorem refines_lui (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+private theorem refines_lui (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcLui) :
+    (bioIn : BitVec 24) (cyc : BitVec 32)
+    (hNoWrap : pcHi.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20) (h : instrOpcode instr =
+      opcLui) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
     let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
@@ -637,12 +666,15 @@ private theorem refines_lui (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   · exact ⟨rfl, rfl, rfl⟩
   · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     exact ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-      (pcSeq_even pcHi isComp) (instrRd instr) (immU instr), rfl, rfl⟩
+      (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap) (instrRd instr) (immU instr), rfl,
+        rfl⟩
 
-private theorem refines_auipc (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+private theorem refines_auipc (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcAuipc) :
+    (bioIn : BitVec 24) (cyc : BitVec 32)
+    (hNoWrap : pcHi.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20) (h : instrOpcode instr =
+      opcAuipc) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
     let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
@@ -663,12 +695,13 @@ private theorem refines_auipc (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   · exact ⟨rfl, rfl, rfl⟩
   · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     exact ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-      (pcSeq_even pcHi isComp) (instrRd instr) _, rfl, rfl⟩
+      (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap) (instrRd instr) _, rfl, rfl⟩
 
-private theorem refines_jal (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+private theorem refines_jal (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcJal) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcJal)
+    (hTgtXip : (((0#11 ++ pcHi) ++ 0#1 : BitVec 32) + immJ instr).extractLsb' 21 11 = 0#11) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
     let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
@@ -678,7 +711,8 @@ private theorem refines_jal (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
   rw [h]
   have hPcEq : (coreHarvardStateToArch
-      (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())).pc = pcHi ++ 0#1 := rfl
+      (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())).pc = (0#11 ++ pcHi) ++
+        0#1 := rfl
   simp only [hPcEq, show (opcJal == opcLui) = false from rfl,
     show (opcJal == opcAuipc) = false from rfl, show (opcJal == opcJal) = true from rfl,
     show (opcJal == opcJalr) = false from rfl, show (opcJal == opcBranch) = false from rfl,
@@ -688,18 +722,21 @@ private theorem refines_jal (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
     Bool.true_and, Bool.false_and, Bool.or_true, Bool.false_or, Bool.or_false,
     Bool.false_eq_true, ↓reduceIte]
   cases Spec.isLegalReg (instrRd instr) <;>
-    cases hEv : ((pcHi ++ 0#1 : BitVec 32) + immJ instr).getLsbD 0
+    cases hEv : (((0#11 ++ pcHi) ++ 0#1 : BitVec 32) + immJ instr).getLsbD 0
   · exact ⟨rfl, rfl, rfl⟩
   · exact ⟨rfl, rfl, rfl⟩
   · simp only [Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
     exact ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-      hEv (instrRd instr) _, rfl, rfl⟩
+      hEv hTgtXip (instrRd instr) _, rfl, rfl⟩
   · exact ⟨rfl, rfl, rfl⟩
 
-private theorem refines_jalr (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+private theorem refines_jalr (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
     (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcJalr)
+    (hTgtXip : ((Spec.readRegBio (coreHarvardStateToArch (regs, pcHi, 0#1, bioOut, bioDir, bioMask,
+      qwaitReq, qwaitMsk, ())) (bioIn.extractLsb' 0 8) cyc (instrRs1 instr) +
+      immI instr) &&& 0xFFFFFFFE#32).extractLsb' 21 11 = 0#11)
     (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
              bioIn cyc (instrRs1 instr) =
            Spec.readRegBio (coreHarvardStateToArch
@@ -732,12 +769,14 @@ private theorem refines_jalr (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   all_goals try exact ⟨rfl, rfl, rfl⟩
   simp only [Bool.true_and, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   exact ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-    hTgtEv (instrRd instr) _, rfl, rfl⟩
+    hTgtEv hTgtXip (instrRd instr) _, rfl, rfl⟩
 
-private theorem refines_branch (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+private theorem refines_branch (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
     (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcBranch)
+    (hNoWrap : pcHi.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20)
+    (hTgtXip : (((0#11 ++ pcHi) ++ 0#1 : BitVec 32) + immB instr).extractLsb' 21 11 = 0#11)
     (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
              bioIn cyc (instrRs1 instr) =
            Spec.readRegBio (coreHarvardStateToArch
@@ -757,7 +796,8 @@ private theorem refines_branch (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
   rw [h, hV1, hV2]
   have hPcEq : (coreHarvardStateToArch
-      (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())).pc = pcHi ++ 0#1 := rfl
+      (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())).pc = (0#11 ++ pcHi) ++
+        0#1 := rfl
   simp only [hPcEq, show (opcBranch == opcLui) = false from rfl,
     show (opcBranch == opcAuipc) = false from rfl, show (opcBranch == opcJal) = false from rfl,
     show (opcBranch == opcJalr) = false from rfl, show (opcBranch == opcBranch) = true from rfl,
@@ -778,24 +818,26 @@ private theorem refines_branch (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
       (Spec.readRegBio (coreHarvardStateToArch
         (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
         (bioIn.extractLsb' 0 8) cyc (instrRs2 instr)) <;>
-    cases h0 : ((pcHi ++ 0#1 : BitVec 32) + immB instr).getLsbD 0
+    cases h0 : (((0#11 ++ pcHi) ++ 0#1 : BitVec 32) + immB instr).getLsbD 0
   · simp only [Bool.true_and, Bool.false_and, Bool.not_false, Bool.not_true, Bool.true_or,
       Bool.false_eq_true, ↓reduceIte]
     exact ⟨noWb_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-      (pcSeq_even pcHi isComp), rfl, rfl⟩
+      (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap), rfl, rfl⟩
   · simp only [Bool.true_and, Bool.false_and, Bool.not_false, Bool.not_true, Bool.true_or,
       Bool.false_eq_true, ↓reduceIte]
     exact ⟨noWb_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-      (pcSeq_even pcHi isComp), rfl, rfl⟩
+      (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap), rfl, rfl⟩
   · simp only [Bool.true_and, Bool.false_and, Bool.not_false, Bool.not_true, Bool.or_true,
       Bool.false_eq_true, ↓reduceIte]
-    exact ⟨noWb_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _ h0, rfl, rfl⟩
+    exact ⟨noWb_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _ h0 hTgtXip, rfl, rfl⟩
   · exact ⟨rfl, rfl, rfl⟩
 
-private theorem refines_load (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+private theorem refines_load (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = Spec.opcLoad)
+    (bioIn : BitVec 24) (cyc : BitVec 32)
+    (hNoWrap : pcHi.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20) (h : instrOpcode instr =
+      Spec.opcLoad)
     (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
              bioIn cyc (instrRs1 instr) =
            Spec.readRegBio (coreHarvardStateToArch
@@ -829,12 +871,14 @@ private theorem refines_load (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   all_goals try exact ⟨rfl, rfl, rfl⟩
   simp only [Bool.true_and, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   exact ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-    (pcSeq_even pcHi isComp) (instrRd instr) _, rfl, rfl⟩
+    (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap) (instrRd instr) _, rfl, rfl⟩
 
-private theorem refines_store (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+private theorem refines_store (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = Spec.opcStore)
+    (bioIn : BitVec 24) (cyc : BitVec 32)
+    (hNoWrap : pcHi.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20) (h : instrOpcode instr =
+      Spec.opcStore)
     (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
              bioIn cyc (instrRs1 instr) =
            Spec.readRegBio (coreHarvardStateToArch
@@ -874,12 +918,14 @@ private theorem refines_store (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   all_goals try exact ⟨rfl, rfl, rfl⟩
   simp only [Bool.true_and, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   exact ⟨noWb_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-    (pcSeq_even pcHi isComp), rfl, rfl⟩
+    (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap), rfl, rfl⟩
 
-private theorem refines_opImm (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+private theorem refines_opImm (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcOpImm)
+    (bioIn : BitVec 24) (cyc : BitVec 32)
+    (hNoWrap : pcHi.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20) (h : instrOpcode instr =
+      opcOpImm)
     (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
              bioIn cyc (instrRs1 instr) =
            Spec.readRegBio (coreHarvardStateToArch
@@ -926,16 +972,18 @@ private theorem refines_opImm (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
         Bool.or_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
       rw [evalAluHarvard_base, hCode]
       exact ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-        (pcSeq_even pcHi isComp) (instrRd instr) _, rfl, rfl⟩
+        (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap) (instrRd instr) _, rfl, rfl⟩
   · simp only [Bool.true_and, Bool.not_true, Bool.or_true, Bool.false_eq_true, ↓reduceIte]
     rw [evalAluHarvard_zbbImm_eq instr _ hz]
     exact ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-      (pcSeq_even pcHi isComp) (instrRd instr) _, rfl, rfl⟩
+      (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap) (instrRd instr) _, rfl, rfl⟩
 
-private theorem refines_op (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+private theorem refines_op (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcOp)
+    (bioIn : BitVec 24) (cyc : BitVec 32)
+    (hNoWrap : pcHi.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20) (h : instrOpcode instr =
+      opcOp)
     (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
              bioIn cyc (instrRs1 instr) =
            Spec.readRegBio (coreHarvardStateToArch
@@ -1000,7 +1048,7 @@ private theorem refines_op (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
       simp only [Bool.true_and, Bool.false_and, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       rw [evalAluHarvard_base, bitvec1_ext5_eq]
       exact ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-        (pcSeq_even pcHi isComp) (instrRd instr) _, rfl, rfl⟩
+        (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap) (instrRd instr) _, rfl, rfl⟩
     · rw [hDisjZB hz]
       cases Spec.isLegalReg (instrRd instr) <;>
         cases Spec.isLegalReg (instrRs1 instr) <;>
@@ -1010,7 +1058,7 @@ private theorem refines_op (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
         Bool.false_eq_true, ↓reduceIte]
       rw [evalAluHarvard_zbbReg_eq _ _ _ _ _ hz]
       exact ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-        (pcSeq_even pcHi isComp) (instrRd instr) _, rfl, rfl⟩
+        (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap) (instrRd instr) _, rfl, rfl⟩
   · rw [hDisjMZ hm, hDisjMB hm]
     cases Spec.isLegalReg (instrRd instr) <;>
       cases Spec.isLegalReg (instrRs1 instr) <;>
@@ -1022,13 +1070,15 @@ private theorem refines_op (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
         isHarvardClmul (instrFunct3 instr) (instrFunct7 instr) := by
       cases isHarvardClmul (instrFunct3 instr) (instrFunct7 instr) <;> rfl
     refine ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-      (pcSeq_even pcHi isComp) (instrRd instr) mdRes, ?_, rfl⟩
+      (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap) (instrRd instr) mdRes, ?_, rfl⟩
     simp only [hClmBit]; rfl
 
-private theorem refines_fence (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+private theorem refines_fence (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = Spec.opcMiscM) :
+    (bioIn : BitVec 24) (cyc : BitVec 32)
+    (hNoWrap : pcHi.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20) (h : instrOpcode instr =
+      Spec.opcMiscM) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
     let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
@@ -1053,20 +1103,31 @@ private theorem refines_fence (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
     · exact ⟨rfl, rfl, rfl⟩
     · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       exact ⟨noWb_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-        (pcSeq_even pcHi isComp), rfl, rfl⟩
+        (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap), rfl, rfl⟩
   · have hf1 : (instrFunct3 instr == 1#3) = false := by rw [beq_iff_eq.mp hf0]; rfl
     simp only [hf1, Bool.or_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     exact ⟨noWb_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
-      (pcSeq_even pcHi isComp), rfl, rfl⟩
+      (pcSeq_even pcHi isComp) (pcSeq_xip pcHi isComp hNoWrap), rfl, rfl⟩
 
 /-- Master functional mirror refinement (`coreHarvardExecMirror_refines_spec`, `<= std3`). -/
 theorem coreHarvardExecMirror_refines_spec
-    (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
+    (regs : QVec (BitVec 32) 15) (pcHi : BitVec 20)
     (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
     (bioIn : BitVec 24) (cyc : BitVec 32)
     (hBio : coreBioCompat (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
-              bioIn instr) :
+              bioIn instr)
+    (hNoWrap : pcHi.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20)
+    (hCtrlXip :
+      (instrOpcode instr = opcJal →
+        (((0#11 ++ pcHi) ++ 0#1 : BitVec 32) + immJ instr).extractLsb' 21 11 = 0#11) ∧
+      (instrOpcode instr = opcJalr →
+        ((Spec.readRegBio (coreHarvardStateToArch
+          (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
+          (bioIn.extractLsb' 0 8) cyc (instrRs1 instr) + immI instr) &&&
+          0xFFFFFFFE#32).extractLsb' 21 11 = 0#11) ∧
+      (instrOpcode instr = opcBranch →
+        (((0#11 ++ pcHi) ++ 0#1 : BitVec 32) + immB instr).extractLsb' 21 11 = 0#11)) :
     let st : tv0CoreHarvardStateTy.interp :=
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
@@ -1108,25 +1169,25 @@ theorem coreHarvardExecMirror_refines_spec
   rcases opc_disjoint_cases (instrOpcode instr) with
     h | h | h | h | h | h | h | h | h | h | ⟨h1', h2', h3', h4', h5', h6', h7', h8', h9', h10'⟩
   · exact refines_lui regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h
+      mdRes bioIn cyc hNoWrap h
   · exact refines_auipc regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h
+      mdRes bioIn cyc hNoWrap h
   · exact refines_jal regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h
+      mdRes bioIn cyc h (hCtrlXip.1 h)
   · exact refines_jalr regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h (h1 (Or.inl h))
+      mdRes bioIn cyc h (hCtrlXip.2.1 h) (h1 (Or.inl h))
   · exact refines_branch regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h (h2 (Or.inl h)).1 (h2 (Or.inl h)).2
+      mdRes bioIn cyc h hNoWrap (hCtrlXip.2.2 h) (h2 (Or.inl h)).1 (h2 (Or.inl h)).2
   · exact refines_load regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h (h1 (Or.inr (Or.inl h)))
+      mdRes bioIn cyc hNoWrap h (h1 (Or.inr (Or.inl h)))
   · exact refines_store regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h (h2 (Or.inr (Or.inl h))).1 (h2 (Or.inr (Or.inl h))).2
+      mdRes bioIn cyc hNoWrap h (h2 (Or.inr (Or.inl h))).1 (h2 (Or.inr (Or.inl h))).2
   · exact refines_opImm regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h (h1 (Or.inr (Or.inr h)))
+      mdRes bioIn cyc hNoWrap h (h1 (Or.inr (Or.inr h)))
   · exact refines_op regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h (h2 (Or.inr (Or.inr h))).1 (h2 (Or.inr (Or.inr h))).2
+      mdRes bioIn cyc hNoWrap h (h2 (Or.inr (Or.inr h))).1 (h2 (Or.inr (Or.inr h))).2
   · exact refines_fence regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h
+      mdRes bioIn cyc hNoWrap h
   · dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
     simp only [beq_false_of_ne h1', beq_false_of_ne h2', beq_false_of_ne h3',
       beq_false_of_ne h4', beq_false_of_ne h5', beq_false_of_ne h6', beq_false_of_ne h7',

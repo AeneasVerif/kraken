@@ -79,6 +79,23 @@ public def replaceLineComments (marker : String) (input : String) : String :=
     | [] => ""
     | code :: rest => if rest.isEmpty then code else code ++ "--" ++ marker.intercalate rest
 
+/-- Replace tabs, which GNU as reads as whitespace but Lean's tokenizer rejects, with spaces, except in
+    antiquotations `❰...❱` and in `--` comments. -/
+public def replaceTabs (input : String) : String := Id.run do
+  let mut out := ""
+  let mut depth := 0
+  let mut comment := false
+  let mut prev := ' '
+  for c in input.toList do
+    if comment then
+      if c == '\n' then comment := false
+    else if c == '❰' then depth := depth + 1
+    else if c == '❱' && depth > 0 then depth := depth - 1
+    else if depth == 0 && prev == '-' && c == '-' then comment := true
+    out := out.push (if c == '\t' && depth == 0 && !comment then ' ' else c)
+    prev := c
+  return out
+
 /-- Drop assembler directives (lines starting with `.`, other than labels such as `.LBB0_1:`), which
     Kraken does not model, so that compiler-generated `.S` files can be parsed as-is. -/
 public def stripDirectives (content : String) : String :=

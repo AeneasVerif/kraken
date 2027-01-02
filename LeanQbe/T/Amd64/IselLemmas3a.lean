@@ -17,7 +17,7 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 /-! ## 1. `opCmp_spec`, `testOp_spec`, `cmpMem_spec`, and `testMem_spec` -/
 
@@ -697,6 +697,19 @@ theorem x64Gpr_testOp_boolFlag_spec (_ : x64Gpr.hasTestFlags = true)
     x64Gpr_testOp_core hc0 hargs hdst hpa hpb hinf fun s' ⟨h1, h2, h3⟩ hfr =>
       kont s' ⟨h1, h2 hcl, h3⟩ hfr
 
+private theorem load_All_of_loadInt_3a (s : MachineData) (addr : BitVec 64) (w : Width)
+    {i : Int} (h : Mem.loadInt s.dmem addr w.bytes = some i)
+    (ret : w.type → MachineData → Effects) (post : MachineState → Prop) :
+    (s.load addr w ret).All post ↔ (ret (.ofInt w.bits i) s).All post := by
+  unfold Mem.loadInt at h
+  cases hb : Mem.loadBytes s.dmem addr w.bytes with
+  | none => rw [hb] at h; cases h
+  | some bs =>
+    rw [hb, Option.map_some, Option.some.injEq] at h
+    subst h
+    simp [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes,
+      Kraken.Effects.All_require_read_access, hb]
+
 private theorem wp_cmp_mem_reg [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va : BitVec w.bits) (ry : Reg64)
     (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
@@ -708,8 +721,9 @@ private theorem wp_cmp_mem_reg [Host] {E : Int64 → MachineData → Prop} (w : 
   refine _root_.Program.wp_singleton fun _ _ => ?_
   cases w <;> (
     dsimp only [insW, regW]
-    simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access, haddr, hi]
-    exact Or.inl ⟨trivial, rfl⟩)
+    simp only [t_step_simp, haddr]
+    rw [load_All_of_loadInt_3a (h := hi)]
+    exact Or.inl ⟨rfl, rfl⟩)
 
 private theorem wp_cmp_reg_mem [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va : BitVec w.bits) (ry : Reg64)
@@ -722,8 +736,9 @@ private theorem wp_cmp_reg_mem [Host] {E : Int64 → MachineData → Prop} (w : 
   refine _root_.Program.wp_singleton fun _ _ => ?_
   cases w <;> (
     dsimp only [insW, regW]
-    simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access, haddr, hi]
-    exact Or.inl ⟨trivial, rfl⟩)
+    simp only [t_step_simp, haddr]
+    rw [load_All_of_loadInt_3a (h := hi)]
+    exact Or.inl ⟨rfl, rfl⟩)
 
 theorem wp_cmp_mem_imm [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va cy : BitVec w.bits)
@@ -738,9 +753,9 @@ theorem wp_cmp_mem_imm [Host] {E : Int64 → MachineData → Prop} (w : Width)
   refine _root_.Program.wp_singleton fun _ _ => ?_
   cases w <;> (
     dsimp only [insW, immBitsOp]
-    simp only [t_step_simp, Int64.toBitVec_ofBitVec, htr,
-      MachineData.load, Kraken.Effects.All_require_read_access, haddr, hi]
-    exact Or.inl ⟨trivial, rfl⟩)
+    simp only [t_step_simp, Int64.toBitVec_ofBitVec, htr, haddr]
+    rw [load_All_of_loadInt_3a (h := hi)]
+    exact Or.inl ⟨rfl, rfl⟩)
 
 theorem wp_test_mem_reg [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va : BitVec w.bits) (ry : Reg64)
@@ -755,8 +770,9 @@ theorem wp_test_mem_reg [Host] {E : Int64 → MachineData → Prop} (w : Width)
   refine _root_.Program.wp_singleton fun _ _ => ?_
   cases w <;> (
     dsimp only [insW, regW]
-    simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access, haddr, hi]
-    intro af; exact Or.inl ⟨trivial, af, rfl⟩)
+    simp only [t_step_simp, haddr]
+    rw [load_All_of_loadInt_3a (h := hi)]
+    intro af; exact Or.inl ⟨rfl, af, rfl⟩)
 
 theorem wp_test_mem_imm [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va cy : BitVec w.bits)
@@ -771,9 +787,9 @@ theorem wp_test_mem_imm [Host] {E : Int64 → MachineData → Prop} (w : Width)
   refine _root_.Program.wp_singleton fun _ _ => ?_
   cases w <;> (
     dsimp only [insW, immBitsOp]
-    simp only [t_step_simp, Int64.toBitVec_ofBitVec, htr,
-      MachineData.load, Kraken.Effects.All_require_read_access, haddr, hi]
-    intro af; exact Or.inl ⟨trivial, af, rfl⟩)
+    simp only [t_step_simp, Int64.toBitVec_ofBitVec, htr, haddr]
+    rw [load_All_of_loadInt_3a (h := hi)]
+    intro af; exact Or.inl ⟨rfl, af, rfl⟩)
 
 private theorem wp_cmpMemCore [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (a : AddrArg Reg64) (swapped : Bool)

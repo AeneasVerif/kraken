@@ -207,7 +207,7 @@ theorem lkSfV4RepoMultiBinRoExports_nodup : lkSfV4RepoMultiBinRoExports.Nodup :=
 
 /-- Bit-exact computable `1,598`-fn x86-64 directive stream (`999` `KernelV4Repo` + `599`
 6-solver fns). -/
-@[expose] def lkSfV4RepoMultiBinX64CodeComp : List _root_.Directive :=
+@[expose] def lkSfV4RepoMultiBinX64CodeComp : List Kraken.X64.Directive :=
   lkSfV4DeepMultiBinX64CodeComp ++ lkSfV4RepoX64AllCode
 
 end

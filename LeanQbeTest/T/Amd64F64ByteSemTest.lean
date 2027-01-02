@@ -18,6 +18,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Amd64F64ByteSemTest
 
+open Kraken.X64
 open Kraken
 open LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.Native

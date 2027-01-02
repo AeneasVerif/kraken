@@ -41,6 +41,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.CallTableX64Test
 
+open Kraken.X64
 open Kraken LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.Native
@@ -86,7 +87,7 @@ private abbrev dispatchLiveCode : List Directive :=
   lowerFlatPost x64Target.toIsa dispatchLiveHints arithExt dispatchLiveFlat [arithTbl]
 private abbrev tblCode : List Directive := x64Frame.emitTable arithTbl
 
-private def callTblProg : _root_.Program :=
+private def callTblProg : Kraken.X64.Program :=
   incCode ++ decCode ++ dispatchCode ++ dispatchLiveCode ++ tblCode
 
 private theorem callTblProg_abiClean : abiClean callTblProg = true := by t_kernel_rfl
@@ -127,11 +128,11 @@ private theorem callTblProg_uniform_fnSpecs :
 
 /-! ## 3. Pitfall 3 Regression: `ElfLower` Pins Close-Range Trampoline Jumps -/
 
-private def closeTblPrefix : _root_.Program :=
+private def closeTblPrefix : Kraken.X64.Program :=
   [.label "local_branch", x64JmpD "L_after", x64NopD 1, .label "L_after",
    .instr (.regular .W64 .W64 .ret)]
 
-private def closeTblProg : _root_.Program :=
+private def closeTblProg : Kraken.X64.Program :=
   closeTblPrefix ++ incCode ++ decCode ++ dispatchCode ++ tblCode
 
 private def closeTblGlobals : List String := ["local_branch", "fn_inc", "fn_dec", "dispatch"]

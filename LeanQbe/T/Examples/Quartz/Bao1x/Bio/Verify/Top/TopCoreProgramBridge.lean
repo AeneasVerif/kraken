@@ -217,8 +217,9 @@ private theorem bdmaFilter_stream_steps (cid : CoreId) (core : BioCoreState)
       simp [List.range, List.range.loop, Std.ExtHashMap.get?_eq_getElem?]
     rw [hreq, hld0]
     dsimp only [evalBioEffects]
-    simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-      Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq]
+    rw [Int.toBytes_length]
+    simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32, BitVec.setWidth_eq]
     rfl
   have him1 : bdmaFilterImemLoaded ((bioWriteWord32 cid shared addr val).imems.get cid) := by
     rw [hWriteImems]; exact him

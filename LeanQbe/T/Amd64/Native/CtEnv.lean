@@ -25,6 +25,7 @@ namespace LeanQbe.T.Amd64.Native
 
 open Std Std.ExtHashMap
 open Kraken (Labels)
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 

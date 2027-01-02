@@ -1,0 +1,9 @@
+tt_submission/
+runs/
+_validation/
+test/sim_build/
+test/results.xml
+test/tb.fst
+test/gate_level_netlist.v
+__pycache__/
+*.pyc

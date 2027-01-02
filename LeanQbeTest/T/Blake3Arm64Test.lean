@@ -41,6 +41,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Blake3Arm64Test
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Examples.Crypto.Blake3 LeanQbe.T.Examples.Crypto.Blake3.Spec
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.ImageCheck
@@ -177,7 +178,7 @@ def arm64OpCtStraight {w : RegWidth} : Operation w → Bool
 def arm64DirCtStraight : Arm64Dir → Bool
   | .instr i => arm64OpCtStraight i.operation
   | .label _ => true
-  | .byteArray _ | .word _ _ => false
+  | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
 
 def arm64ProgCtStraight : List Arm64Dir → Bool
   | [] => true

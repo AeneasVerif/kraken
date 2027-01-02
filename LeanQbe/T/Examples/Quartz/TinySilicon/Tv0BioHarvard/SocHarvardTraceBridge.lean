@@ -229,9 +229,33 @@ theorem tv0BioHarvard_silicon_sram_coupled_equiv
 
 /-! ## 3. Direct Post-P&R Silicon Safety Transfer Theorems (T2, T4, Foundry SRAM) -/
 
-/-- **Silicon Theorem T2a (`<= std3`):** Active-low reset releases `uio_oe = 0`, `uio_out = 0`,
-and suppresses SRAM write/read (`sram_wen = 0`, `sram_ren = 0`). -/
+/-- **Silicon Theorem T2a (`<= std3`, B2):**
+Whenever the synchronized reset state holds (`tv0HRstSyncQ = 0#1`, entered asynchronously via
+`RESET_B = rst_n` or on the cycle after `rst_n = 0#1`), silicon releases `uio_oe = 0`,
+`uio_out = 0`, and suppresses SRAM write/read (`sram_wen = 0`, `sram_ren = 0`). -/
 theorem tv0BioHarvard_silicon_rst_releases_uio
+    {siliconStep : Tv0HarvardSiliconStep}
+    {rmap : Fin tv0HarvardSocStateTy.size → Fin tv0HarvardSocStateTy.size}
+    {invBit : Fin tv0HarvardSocStateTy.size → Bool}
+    (hStep : QSeqSiliconStepEquiv qTv0BioHarvardSoc (fun _ => True) tv0HarvardBoundaryPack
+      siliconStep rmap invBit)
+    (q0 : tv0HarvardSocStateTy.interp) (a0 : BitVec tv0HarvardSocStateTy.size)
+    (hInit : StatesRelated rmap invBit q0 a0)
+    (inputs : Nat → Tv0HarvardSocIn) (t : Nat)
+    (hRstSync : tv0HRstSyncQ (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) t) = 0#1) :
+    let out := tv0HarvardSiliconOutAt siliconStep a0 inputs t
+    out.uio_oe = 0#8 ∧ out.uio_out = 0#8 ∧ out.sram_wen = 0#1 ∧ out.sram_ren = 0#1 := by
+  have hOutEq := (tv0BioHarvard_silicon_traceEquiv_of_related hStep q0 a0 hInit inputs t).2.2
+  dsimp only
+  rw [← hOutEq]
+  have hR := tv0BioHarvard_rst_releases_uio
+    (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) t) (inputs t) hRstSync
+  exact ⟨hR.1, hR.2.1, hR.2.2.1, hR.2.2.2.1⟩
+
+/-- **Silicon Theorem T2a-Next (`<= std3`, B2):** Any cycle with `rst_n = 0#1` unconditionally
+drives `uio_oe = 0`, `uio_out = 0`, `sram_wen = 0`, `sram_ren = 0` on the following cycle
+(and asynchronously in silicon via `RESET_B = rst_n`). -/
+theorem tv0BioHarvard_silicon_rst_releases_uio_next
     {siliconStep : Tv0HarvardSiliconStep}
     {rmap : Fin tv0HarvardSocStateTy.size → Fin tv0HarvardSocStateTy.size}
     {invBit : Fin tv0HarvardSocStateTy.size → Bool}
@@ -240,15 +264,13 @@ theorem tv0BioHarvard_silicon_rst_releases_uio
       siliconStep rmap invBit)
     (a0 : BitVec tv0HarvardSocStateTy.size) (inputs : Nat → Tv0HarvardSocIn) (t : Nat)
     (hRst : (inputs t).rst_n = 0#1) :
-    let out := tv0HarvardSiliconOutAt siliconStep a0 inputs t
+    let out := tv0HarvardSiliconOutAt siliconStep a0 inputs (t + 1)
     out.uio_oe = 0#8 ∧ out.uio_out = 0#8 ∧ out.sram_wen = 0#1 ∧ out.sram_ren = 0#1 := by
-  obtain ⟨q0, _, hTr⟩ := tv0BioHarvard_silicon_traceEquiv bij hStep a0
-  have hOutEq := (hTr inputs t).2
-  dsimp only
-  rw [← hOutEq]
-  have hR := tv0BioHarvard_rst_releases_uio
-    (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) t) (inputs t) hRst
-  exact ⟨hR.1, hR.2.1, hR.2.2.1, hR.2.2.2⟩
+  obtain ⟨q0, hInit, _⟩ := tv0BioHarvard_silicon_traceEquiv bij hStep a0
+  have hNext0 :
+      tv0HRstSyncQ (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) (t + 1)) = 0#1 :=
+    (tv0BioHarvard_async_rst_clears_state _ (inputs t) hRst).2
+  exact tv0BioHarvard_silicon_rst_releases_uio hStep q0 a0 hInit inputs (t + 1) hNext0
 
 /-- **Silicon Theorem T2b (`<= std3`):** Tile deselect `(inputs t).ena = 0#1` releases `uio_oe = 0`
 and clears `uio_out = 0`. -/
@@ -300,17 +322,18 @@ theorem tv0BioHarvard_silicon_flash_read_only
     (q0 : tv0HarvardSocStateTy.interp) (a0 : BitVec tv0HarvardSocStateTy.size)
     (hInit : StatesRelated rmap invBit q0 a0)
     (inputs : Nat → Tv0HarvardSocIn) (t : Nat)
-    (hRst : (inputs t).rst_n = 1#1) (hEna : (inputs t).ena = 1#1)
+    (hRstSync : tv0HRstSyncQ (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) t) = 1#1)
+    (hEna : (inputs t).ena = 1#1)
     (hMode0 : tv0HBootPort (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) t) = 0#2 ∨
               tv0HBootPort (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) t) = 3#2)
     (hCs : (tv0HarvardSiliconOutAt siliconStep a0 inputs t).uio_out.extractLsb' 0 1 = 0#1) :
     let qst := QspiHarvardState.ofQ
-      (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) t).2.2.2.2.1
+      (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) t).2.2.2.2.2.1
     qst.isWrite = 0#1 ∧ qst.rawActQ = 0#1 := by
   have hOutEq := (tv0BioHarvard_silicon_traceEquiv_of_related hStep q0 a0 hInit inputs t).2.2
   rw [← hOutEq] at hCs
   exact tv0BioHarvard_flash_read_only
-    (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) t) (inputs t) hRst hEna hMode0 hCs
+    (qTv0BioHarvardSoc.stateAt q0 (fun k => (inputs k).toQ) t) (inputs t) hRstSync hEna hMode0 hCs
 
 /-! ## 4. Honest Synchronous + 1-Level ICG + 1-SRAM Modeling Assumptions & Master Certificate -/
 
@@ -369,7 +392,7 @@ structure Tv0BioHarvardSiliconCert
   assumptionsOk : PropOf canonicalTv0BioHarvardAssumptions_valid
   nlSha256 : sha256Digest nlBs = expectedSha256
   layoutAndBijection :
-    tv0HarvardSocStateTy.size = 1264 ∧
+    tv0HarvardSocStateTy.size = 1268 ∧
     tv0HarvardSocStateTy.hasNoPadding = true ∧
     Tv0HarvardSocIn.qtype.size = 50 ∧
     Tv0HarvardBoundaryOut.qtype.size = 104 ∧
@@ -407,7 +430,7 @@ structure Tv0BioHarvardSiliconCert
   rstReleasesUio :
     ∀ (a0 : BitVec tv0HarvardSocStateTy.size) (inputs : Nat → Tv0HarvardSocIn) (t : Nat),
       (inputs t).rst_n = 0#1 →
-      let out := tv0HarvardSiliconOutAt siliconStep a0 inputs t
+      let out := tv0HarvardSiliconOutAt siliconStep a0 inputs (t + 1)
       out.uio_oe = 0#8 ∧ out.uio_out = 0#8 ∧ out.sram_wen = 0#1 ∧ out.sram_ren = 0#1
   disReleasesUio :
     ∀ (a0 : BitVec tv0HarvardSocStateTy.size) (inputs : Nat → Tv0HarvardSocIn) (t : Nat),
@@ -458,7 +481,7 @@ theorem mkTv0BioHarvardSiliconCert
     , sramCoupledEquiv := fun extSeq n q0 a0 ram0 hInit =>
         tv0BioHarvard_silicon_sram_coupled_equiv hStep extSeq n q0 a0 ram0 hInit
     , rstReleasesUio := fun a0 inputs t hRst =>
-        tv0BioHarvard_silicon_rst_releases_uio bij hStep a0 inputs t hRst
+        tv0BioHarvard_silicon_rst_releases_uio_next bij hStep a0 inputs t hRst
     , disReleasesUio := fun a0 inputs t hDis =>
         tv0BioHarvard_silicon_dis_releases_uio bij hStep a0 inputs t hDis
     , sramPinsOk := fun a0 inputs t =>
@@ -495,6 +518,7 @@ theorem mkTv0BioHarvardIhpSiliconCert
 #assert_std3 tv0BioHarvard_silicon_traceEquiv
 #assert_std3 tv0BioHarvard_silicon_sram_coupled_equiv
 #assert_std3 tv0BioHarvard_silicon_rst_releases_uio
+#assert_std3 tv0BioHarvard_silicon_rst_releases_uio_next
 #assert_std3 tv0BioHarvard_silicon_dis_releases_uio
 #assert_std3 tv0BioHarvard_silicon_sram_pins_ok
 #assert_std3 tv0BioHarvard_silicon_flash_read_only

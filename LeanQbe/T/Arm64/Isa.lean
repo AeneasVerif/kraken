@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-- True iff `armLoad`/`armStore` encodes `[base + disp]` as one scaled unsigned (`LDR`/`STR`)
 or unscaled signed (`LDUR`/`STUR`, `-256..255`) offset without `.X16` fallback. -/

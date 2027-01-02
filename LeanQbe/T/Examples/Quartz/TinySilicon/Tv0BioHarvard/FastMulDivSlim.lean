@@ -256,7 +256,10 @@ def qFastMulDiv8SlimPost {var fn} :
       let stMulSgnB := f3LoIn == 1#2; let stDivSgn := !inp.f3[0]
       let aNeg := (!stIsClm) && (if stIsDiv then stDivSgn else stMulSgnA) && inp.opA[31]
       let bNeg := (!stIsClm) && (if stIsDiv then stDivSgn else stMulSgnB) && inp.opB[31]
-      let bAbs := if bNeg then inp.extNegB else inp.opB
+      -- M4_UNCOUPLE_MUL_ADDR (Patch 09 Lever a: standard `+ 1#32` saves ~1k um2 / 250 pins;
+      -- ANY->MUL already has 82.07 MHz routed margin on 71.21 MHz Slow!)
+      let negB := (~~~inp.opB) + 1#32
+      let bAbs := if bNeg then negB else inp.opB
       let divZ := stIsDiv && (inp.opB == 0#32); let stCnt := if stIsDiv then 32#6 else 8#6
       let addSum := inp.extSum; let aAbs := if aNeg then addSum[31:0] else inp.opA
       let initAccHi := if divZ then inp.opA else 0#32; let initNeg := aNeg ^^^ bNeg
@@ -2358,7 +2361,7 @@ theorem qFastMulDiv8SlimShared_eq_slim8 (st : MulDiv8State) (inp : MulDivIn)
       let pre := MulAddReqBundle.ofQ
         ((qFastMulDiv8SlimPre (var := QType.interp) (fn := QType.interpFn)).interp st.toQ)
       (st.busy = 1#1 → extSum = pre.mulAddA + pre.mulAddB + pre.mulAddCin.zeroExtend 36) ∧
-      (st.busy = 0#1 → extSum.extractLsb' 0 32 = 0#32 - inp.opA ∧ extNegB = 0#32 - inp.opB)) :
+      (st.busy = 0#1 → extSum.extractLsb' 0 32 = 0#32 - inp.opA)) :
     let shIn : MulDivSharedIn :=
       { rstN := inp.rstN, start := inp.start, isClmul := inp.isClmul
       , f3 := inp.f3, opA := inp.opA, opB := inp.opB, extSum := extSum, extNegB := extNegB }
@@ -2368,8 +2371,12 @@ theorem qFastMulDiv8SlimShared_eq_slim8 (st : MulDiv8State) (inp : MulDivIn)
   rcases inp with ⟨rstN, start, inClm, inf3, opA, opB⟩
   rcases hExt with ⟨hBusy, hIdle⟩
   rcases bv1_cases busy with rfl | rfl
-  · obtain ⟨hLow, hNegB⟩ := hIdle rfl
-    dsimp only at hLow hNegB
+  · have hLow := hIdle rfl
+    have hNegB : ~~~opB + 1#32 = 0#32 - opB := by
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_add, BitVec.toNat_not, BitVec.toNat_sub, BitVec.toNat_ofNat]
+      have := opB.isLt; omega
+    dsimp only at hLow
     dsimp only [qFastMulDiv8SlimPost, qFastMulDiv8Slim, QFns.interp, QEExpr.interp, QExpr.interp,
       QBinop.interp, QUnop.interp, MulDiv8State.toQ, MulDivIn.toQ, MulDivSharedIn.toQ,
       MulDiv8State.qtype, MulDivOut.qtype, QType.default, QType.defaultStruct,

@@ -119,10 +119,10 @@ private noncomputable def shaCs3 : List (CompiledChunk armTarget armLegalTarget 
   , ⟨sha512Arm64Cert.aux.c22_ext, sha512Arm64Cert.aux.c22_fns,
       sha512Arm64Cert.aux.c22_hints, 4096, sha512Arm64Cert.aux.c22_compiled⟩ ]
 
-private noncomputable def shaDs0 : _root_.Program := chunksCode shaCs0
-private noncomputable def shaDs1 : _root_.Program := chunksCode shaCs1
-private noncomputable def shaDs2 : _root_.Program := chunksCode shaCs2
-private noncomputable def shaDs3 : _root_.Program := chunksCode shaCs3
+private noncomputable def shaDs0 : Kraken.AArch64.Program := chunksCode shaCs0
+private noncomputable def shaDs1 : Kraken.AArch64.Program := chunksCode shaCs1
+private noncomputable def shaDs2 : Kraken.AArch64.Program := chunksCode shaCs2
+private noncomputable def shaDs3 : Kraken.AArch64.Program := chunksCode shaCs3
 
 private theorem sha512Arm64Chunks_eq :
     sha512Arm64Cert.chunks = shaCs0 ++ (shaCs1 ++ (shaCs2 ++ shaCs3)) := rfl
@@ -180,7 +180,7 @@ arm64_chain_image sha512Arm64Img := sha512Arm64Cert.code
   unique sha512Arm64Code_unique
   proof sha512Arm64Code_eq_flatten
 
-private theorem ctOpCleanProg_append (a b : _root_.Program)
+private theorem ctOpCleanProg_append (a b : Kraken.AArch64.Program)
     (ha : ctOpCleanProg a = true) (hb : ctOpCleanProg b = true) :
     ctOpCleanProg (a ++ b) = true := by
   unfold ctOpCleanProg at ha hb ⊢

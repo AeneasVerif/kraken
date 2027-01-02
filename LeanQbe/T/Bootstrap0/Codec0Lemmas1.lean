@@ -15,6 +15,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Bootstrap0
 
+open Kraken.X64
 open LeanQbe.T.BvBits
 
 public section

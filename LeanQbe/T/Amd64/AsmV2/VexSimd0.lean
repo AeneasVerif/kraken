@@ -53,13 +53,13 @@ private def mSib (b i : Reg64) (sc : Width) (disp : Int := 0) : AddrExpr :=
 private def mRip (lbl : String) : AddrExpr :=
   { base := some .rip, idx := none, disp := .sub (.label lbl) .after_current_instruction }
 
-private def avx128 (op : AvxOperation .W128) : _root_.Instr := .avx .W64 .W128 op
-private def avx256 (op : AvxOperation .W256) : _root_.Instr := .avx .W64 .W256 op
+private def avx128 (op : AvxOperation .W128) : Instr := .avx .W64 .W128 op
+private def avx256 (op : AvxOperation .W256) : Instr := .avx .W64 .W256 op
 
 /-- Exhaustive non-RIP x86-64 SSE4.2/SHA & VEX AVX/AVX2 instruction samples covering all 22
 supported `AvxOperation` constructors, `W128` + `W256`, 2-byte (`0xC5`) & 3-byte (`0xC4`) VEX,
 `xmm0..15`, `ymm0..15`, `r8..15`, `(%rsp)`, `(%rbp)`, `(%r12)`, `(%r13)`, disp8/disp32, and SIB. -/
-private def rawX64Simd0Samples : List (String × _root_.Instr) :=
+private def rawX64Simd0Samples : List (String × Instr) :=
   [ -- 1. Legacy SSE / SSE2 / SSSE3 / SSE4.1 / SHA (`W128`)
     ("MOVUPS", avx128 (.movups (xm .mm0) (xm .mm1)))
   , ("MOVUPS", avx128 (.movups (xm .mm8) (.mem (mBase .rdi 0))))
@@ -77,8 +77,8 @@ private def rawX64Simd0Samples : List (String × _root_.Instr) :=
   , ("ADDPS", avx128 (.addps (xm .mm4) (.mem (mBase .r8 0))))
   , ("SUBPS", avx128 (.subps (xm .mm5) (xm .mm6)))
   , ("SUBPS", avx128 (.subps (xm .mm12) (.mem (mBase .r9 32))))
-  , ("PADDD", avx128 (.paddd (xm .mm6) (xm .mm7)))
-  , ("PADDD", avx128 (.paddd (xm .mm13) (.mem (mSib .rax .rcx .W32 0))))
+  , ("PADDD", avx128 (.padd .W32 (xm .mm6) (xm .mm7)))
+  , ("PADDD", avx128 (.padd .W32 (xm .mm13) (.mem (mSib .rax .rcx .W32 0))))
   , ("PSHUFB", avx128 (.pshufb (xm .mm7) (xm .mm8)))
   , ("PSHUFB", avx128 (.pshufb (xm .mm14) (.mem (mBase .rbx 0))))
   , ("PSHUFD", avx128 (.pshufd (xm .mm0) (xm .mm1) (c64 0x1B)))
@@ -119,14 +119,14 @@ private def rawX64Simd0Samples : List (String × _root_.Instr) :=
   , ("VMOVQ", avx128 (.vmovq (.xmm .mm1) (.xmm .mm2)))
   , ("VMOVQ", avx128 (.vmovq (.xmm .mm9) (.xmm .mm10)))
   , ("VZEROUPPER", avx128 .vzeroupper)
-  , ("VPADDD", avx128 (.vpaddd (xm .mm0) (xm .mm1) (xm .mm2)))
-  , ("VPADDD", avx128 (.vpaddd (xm .mm8) (xm .mm9) (.mem (mBase .rdi 0))))
-  , ("VPADDD", avx256 (.vpaddd (ym .mm1) (ym .mm2) (ym .mm3)))
-  , ("VPADDD", avx256 (.vpaddd (ym .mm10) (ym .mm11) (.mem (mBase .r14 32))))
-  , ("VPSRLD", avx128 (.vpsrld (xm .mm1) (xm .mm2) (c64 7)))
-  , ("VPSRLD", avx128 (.vpsrld (xm .mm9) (xm .mm10) (c64 19)))
-  , ("VPSRLD", avx256 (.vpsrld (ym .mm3) (ym .mm4) (c64 5)))
-  , ("VPSRLD", avx256 (.vpsrld (ym .mm12) (ym .mm13) (c64 23)))
+  , ("VPADDD", avx128 (.vpadd .W32 (xm .mm0) (xm .mm1) (xm .mm2)))
+  , ("VPADDD", avx128 (.vpadd .W32 (xm .mm8) (xm .mm9) (.mem (mBase .rdi 0))))
+  , ("VPADDD", avx256 (.vpadd .W32 (ym .mm1) (ym .mm2) (ym .mm3)))
+  , ("VPADDD", avx256 (.vpadd .W32 (ym .mm10) (ym .mm11) (.mem (mBase .r14 32))))
+  , ("VPSRLD", avx128 (.vpsrl .W32 (xm .mm1) (xm .mm2) (.imm8 (c64 7))))
+  , ("VPSRLD", avx128 (.vpsrl .W32 (xm .mm9) (xm .mm10) (.imm8 (c64 19))))
+  , ("VPSRLD", avx256 (.vpsrl .W32 (ym .mm3) (ym .mm4) (.imm8 (c64 5))))
+  , ("VPSRLD", avx256 (.vpsrl .W32 (ym .mm12) (ym .mm13) (.imm8 (c64 23))))
   ]
 
 /-- Executable Intel XED round-trip decoder over the 71 verified vector rules. -/
@@ -137,7 +137,7 @@ public def decodeX64VecBytes? (ic : String) (bs : List UInt8) : Option (String �
   (rules.findSome? fun e => decodeWithForm (entryBlkIdx e) e.formIdx ba).map
     (fun d => (d.iclass, d.len))
 
-private def mkSample (ic : String) (ins : _root_.Instr) : X64Simd0Sample :=
+private def mkSample (ic : String) (ins : Instr) : X64Simd0Sample :=
   let bs? := match encodeNonBranchPacket noRip ins with
     | .ok pkt => some (encodePacket pkt)
     | .error _ => none
@@ -153,12 +153,12 @@ public def x64Simd0Samples : List X64Simd0Sample :=
 public def x64VecRuleCount : Nat :=
   ruleChunkVecSse.length + ruleChunkVecAvx.length + 4
 
-private def x64Simd0Prog : _root_.Program :=
+private def x64Simd0Prog : Program :=
   [ .label "x64_simd0_entry" ] ++
   rawX64Simd0Samples.map (fun (_, ins) => .instr ins) ++
   [ .instr (avx128 (.movdqa (xm .mm3) (.mem (mRip "x64_simd0_vec_const"))))
   , .instr (avx256 (.vmovdqu (ym .mm5) (.mem (mRip "x64_simd0_vec_const"))))
-  , .instr (avx256 (.vpaddd (ym .mm1) (ym .mm2) (.mem (mRip "x64_simd0_vec_const"))))
+  , .instr (avx256 (.vpadd .W32 (ym .mm1) (ym .mm2) (.mem (mRip "x64_simd0_vec_const"))))
   , .instr (avx128 .vzeroupper)
   , .instr (.regular .W64 .W64 .ret)
   , .label "x64_simd0_vec_const"
@@ -178,30 +178,30 @@ public def assembleX64Simd0Suite : Except String (CodeBlob × String) := do
 mem-to-mem vector moves, invalid `vmovIn` widths, and out-of-range 8-bit immediates. -/
 public def x64Simd0NegativesOk : Bool :=
   let m0 := AddrExpr.mk (some (.reg .rdi)) none (c64 0)
-  let bads : List _root_.Instr :=
+  let bads : List Instr :=
     [ avx128 (.movups (.mem m0) (.mem m0))
     , avx128 (.movdqa (.mem m0) (.mem m0))
     , avx256 (.vmovups (.mem m0) (.mem m0))
     , avx256 (.vmovdqu (.mem m0) (.mem m0))
     , avx128 (.movdqa (xm .mm16) (xm .mm0))
     , avx128 (.pshufb (xm .mm0) (xm .mm31))
-    , avx256 (.vpaddd (ym .mm16) (ym .mm1) (ym .mm2))
-    , avx256 (.vpsrld (ym .mm0) (ym .mm17) (c64 4))
-    , avx128 (.paddd (.mem m0) (xm .mm1))
-    , avx256 (.vpaddd (.mem m0) (ym .mm1) (ym .mm2))
-    , avx256 (.vpsrld (ym .mm0) (.mem m0) (c64 4))
+    , avx256 (.vpadd .W32 (ym .mm16) (ym .mm1) (ym .mm2))
+    , avx256 (.vpsrl .W32 (ym .mm0) (ym .mm17) (.imm8 (c64 4)))
+    , avx128 (.padd .W32 (.mem m0) (xm .mm1))
+    , avx256 (.vpadd .W32 (.mem m0) (ym .mm1) (ym .mm2))
+    , avx256 (.vpsrl .W32 (ym .mm0) (.mem m0) (.imm8 (c64 4)))
     , avx128 (.pshufd (xm .mm0) (xm .mm1) (c64 256))
     , avx128 (.palignr (xm .mm0) (xm .mm1) (c64 (-1)))
-    , avx256 (.vpsrld (ym .mm0) (ym .mm1) (c64 300))
+    , avx256 (.vpsrl .W32 (ym .mm0) (ym .mm1) (.imm8 (c64 300)))
     , avx128 (.vmovIn .W16 (.xmm .mm0) (.reg (.low .rax .W16)))
     , avx128 (.vmovOut .W8 (.reg (.low .rax .W8)) (.xmm .mm0))
     , .avx .W64 .W512 (.vmovdqu32 (.avx (.zmm .mm16)) (.avx (.zmm .mm1)))
-    , .avx .W64 .W256 (.vprord (ym .mm0) (ym .mm1) (c64 7))
-    , .avx .W64 .W256 (.vpternlogd (ym .mm0) (ym .mm1) (ym .mm2) (c64 0x96)) ]
+    , .avx .W64 .W256 (.vpror .W32 (ym .mm0) (ym .mm1) (c64 7))
+    , .avx .W64 .W256 (.vpternlog .W32 (ym .mm0) (ym .mm1) (ym .mm2) (c64 0x96)) ]
   bads.all fun ins => !(encodeNonBranchPacket noRip ins).isOk
 
 private theorem xedDecodes_of_xedKrakenDecodeRel {bs : List UInt8} {sz : Nat}
-    {inst : _root_.Instr} {pc : Int64} {labels : Kraken.Label → Int64}
+    {inst : Instr} {pc : Int64} {labels : Kraken.Label → Int64}
     (h : XedKrakenDecodeRel bs sz inst pc labels) :
     ∃ x : XedDecodedInst, XedDecodes (ByteArray.mk bs.toArray) x ∧ x.len = sz := by
   rcases h with ⟨x, hxd, hm⟩
@@ -217,7 +217,7 @@ public theorem x64_simd0_rules_and_negatives_sound :
   unfold x64VecRuleCount x64Simd0Samples x64Simd0NegativesOk
   exact ⟨rfl, rfl, by decide, by decide⟩
 
-private theorem refines_instr_slices_of_prog (prog : _root_.Program) (blob : CodeBlob)
+private theorem refines_instr_slices_of_prog (prog : Program) (blob : CodeBlob)
     (href : CodeBlobRefinesProg x64AsmArch.DecodeRel x64AsmArch.maxInsnSize
       x64AsmArch.evalWord x64LabelsOf prog (mkX64V2Layout RelaxChoices.allRel32 prog 0) blob) :
     ∃ slices : List (Nat × Nat),
@@ -246,7 +246,8 @@ private theorem refines_instr_slices_of_prog (prog : _root_.Program) (blob : Cod
   rw [hget] at hiInstr ⊢
   dsimp only [Option.getD]
   cases hdi : prog[i]'hiLt with
-  | label _ | byteArray _ | word _ _ => rw [hdi] at hiInstr; cases hiInstr
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
+    rw [hdi] at hiInstr; cases hiInstr
   | instr inst =>
     have hcur := href.2.2 i hiLt
     simp only [hdi] at hcur

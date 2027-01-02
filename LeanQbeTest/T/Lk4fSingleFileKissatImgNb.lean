@@ -73,7 +73,7 @@ run_cmd do
       ext0 [] 0 lkSfNativeBin_fns hs with
   | .error e => throwError "kissatNbCode compile failed: {e}"
   | .ok (code, bnds) =>
-    let progTy := Lean.mkConst ``_root_.Program
+    let progTy := Lean.mkConst ``Kraken.X64.Program
     let bndPairTy := Lean.mkApp2 (Lean.mkConst ``Prod [.zero, .zero])
       (Lean.mkConst ``Sym) (Lean.mkConst ``Nat)
     let bndsTy := Lean.mkApp (Lean.mkConst ``List [.zero]) bndPairTy

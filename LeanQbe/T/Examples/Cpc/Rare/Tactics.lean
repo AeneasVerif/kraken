@@ -1241,7 +1241,7 @@ private def arithSimpNames : Array Name := #[
   ``Int.not_le] ++ commonPropSimpNames
 
 private abbrev SimpKitKey := Name × Nat
-private abbrev CachedThms := SimpKitKey × SimpTheorems × Array Name
+private abbrev CachedThms := SimpKitKey × SimpTheorems × Array (Name × Array Name)
 private abbrev CachedSimprocs := SimpKitKey × Simp.Simprocs
 
 private initialize thmsCacheRef : IO.Ref (Std.HashMap Name CachedThms) ← IO.mkRef {}
@@ -1323,32 +1323,175 @@ private def getUnpackSimprocs : MetaM Simp.SimprocsArray := do
     | none => (s, some (key, s))
   return #[sp]
 
-private def addCacheableName (acc : SimpTheorems × Array Name) (nm : Name) :
-    MetaM (SimpTheorems × Array Name) := do
-  let (st, nonEq) := acc
+private partial def isPermExpr : Expr → Expr → MetaM Bool
+  | .app f₁ a₁, .app f₂ a₂ => isPermExpr f₁ f₂ <&&> isPermExpr a₁ a₂
+  | .mdata _ s, t => isPermExpr s t
+  | s, .mdata _ t => isPermExpr s t
+  | s@(.mvar ..), t@(.mvar ..) => isDefEq s t
+  | .forallE n₁ d₁ b₁ _, .forallE _ d₂ b₂ _ =>
+    isPermExpr d₁ d₂ <&&> withLocalDeclD n₁ d₁ fun x =>
+      isPermExpr (b₁.instantiate1 x) (b₂.instantiate1 x)
+  | .lam n₁ d₁ b₁ _, .lam _ d₂ b₂ _ =>
+    isPermExpr d₁ d₂ <&&> withLocalDeclD n₁ d₁ fun x =>
+      isPermExpr (b₁.instantiate1 x) (b₂.instantiate1 x)
+  | .letE n₁ t₁ v₁ b₁ _, .letE _ t₂ v₂ b₂ _ =>
+    isPermExpr t₁ t₂ <&&> isPermExpr v₁ v₂ <&&> withLetDecl n₁ t₁ v₁ fun x =>
+      isPermExpr (b₁.instantiate1 x) (b₂.instantiate1 x)
+  | .proj _ i₁ b₁, .proj _ i₂ b₂ => pure (i₁ == i₂) <&&> isPermExpr b₁ b₂
+  | s, t => return s == t
+
+@[noinline] private def checkBadRewriteNoAux (lhs rhs : Expr) : MetaM Unit := do
+  let lhs ← withSimpGlobalConfig <| DiscrTree.reduceDT lhs (root := true)
+  if lhs == rhs && lhs.isFVar then
+    throwError "Invalid simp theorem: Equation is equivalent to{indentExpr (← mkEq lhs rhs)}"
+
+@[noinline] private def mkSimpTheoremKeysNoAux (type : Expr) :
+    MetaM (Array SimpTheoremKey × Bool) :=
+  withNewMCtxDepth do
+    let (_, _, type) ← forallMetaTelescopeReducing type
+    let type ← whnfR type
+    match type.eq? with
+    | some (_, lhs, rhs) =>
+      let keys ← DiscrTree.mkPath lhs (noIndexAtArgs := false)
+      return (keys, ← isPermExpr lhs rhs)
+    | none => throwError "Unexpected kind of simp theorem{indentExpr type}"
+
+private partial def preprocessNoAuxGo (e type : Expr) : MetaM (List (Expr × Expr)) := do
+  let type ← whnf type
+  if type.isForall then
+    forallTelescopeReducing type fun xs body => do
+      let ps ← preprocessNoAuxGo (mkAppN e xs) body
+      ps.mapM fun (p, ty) => return (← mkLambdaFVars xs p, ← mkForallFVars xs ty)
+  else if let some (_, lhs, rhs) := type.eq? then
+    checkBadRewriteNoAux lhs rhs
+    return [(e, type)]
+  else if let some (lhs, rhs) := type.iff? then
+    checkBadRewriteNoAux lhs rhs
+    return [(← mkPropExt e, ← mkEq lhs rhs)]
+  else if let some (_, lhs, rhs) := type.ne? then
+    if rhs.isConstOf ``Bool.true then
+      return [(← mkAppM ``Bool.of_not_eq_true #[e], ← mkEq lhs (mkConst ``Bool.false))]
+    else if rhs.isConstOf ``Bool.false then
+      return [(← mkAppM ``Bool.of_not_eq_false #[e], ← mkEq lhs (mkConst ``Bool.true))]
+    return [(← mkEqFalse e, ← mkEq (← mkEq lhs rhs) (mkConst ``False))]
+  else if let some p := type.not? then
+    if let some (_, lhs, rhs) := p.eq? then
+      if rhs.isConstOf ``Bool.true then
+        return [(← mkAppM ``Bool.of_not_eq_true #[e], ← mkEq lhs (mkConst ``Bool.false))]
+      else if rhs.isConstOf ``Bool.false then
+        return [(← mkAppM ``Bool.of_not_eq_false #[e], ← mkEq lhs (mkConst ``Bool.true))]
+    return [(← mkEqFalse e, ← mkEq p (mkConst ``False))]
+  else if let some (type₁, type₂) := type.and? then
+    let ps₁ ← preprocessNoAuxGo (mkProj ``And 0 e) type₁
+    let ps₂ ← preprocessNoAuxGo (mkProj ``And 1 e) type₂
+    return ps₁ ++ ps₂
+  else
+    return [(← mkEqTrue e, ← mkEq type (mkConst ``True))]
+
+/-- Build `SimpTheorem` entries for global `declName` without calling `mkAuxLemma` (avoiding
+cross-branch `<currDecl>._simp_1_N` leaks under `Elab.async` or `try` rollbacks). -/
+@[noinline] private def mkSimpTheoremNoAux (declName : Name) (post := true)
+    (prio : Nat := eval_prio default) : MetaM (Array SimpTheorem) := do
+  let cinfo ← getConstVal declName
+  let us := cinfo.levelParams.map mkLevelParam
+  let origin := .decl declName post false
+  let val := mkConst declName us
+  withSimpGlobalConfig do
+    let type ← inferType val
+    unless ← isProp type do
+      throwError "Invalid simp theorem: Expected a proposition, but found{indentExpr type}"
+    let directEq? ← forallTelescopeReducing type fun _ result =>
+      match result.eq? with
+      | some (_, lhs, rhs) => do checkBadRewriteNoAux lhs rhs; return some ()
+      | none => return none
+    if directEq?.isSome then
+      withoutExporting do
+        let (keys, perm) ← mkSimpTheoremKeysNoAux type
+        let proof := mkConst declName
+        let rfl ← isRflProof proof
+        let backwardRfl ← if rfl then pure true else isBackwardRflProof proof
+        return #[{
+          origin, keys, perm, post, levelParams := #[], proof, priority := prio, rfl, backwardRfl
+        }]
+    else
+      let pairs ← withoutExporting do preprocessNoAuxGo val type
+      let mut out : Array SimpTheorem := #[]
+      for (pVal, pType) in pairs do
+        let thm ← withoutExporting do
+          let pVal ← instantiateMVars pVal
+          let pType ← instantiateMVars pType
+          let (keys, perm) ← mkSimpTheoremKeysNoAux pType
+          let rfl ← isRflProof pVal
+          let backwardRfl ← if rfl then pure true else isBackwardRflProof pVal
+          return {
+            origin, keys, perm, post, levelParams := cinfo.levelParams.toArray,
+            proof := pVal, priority := prio, rfl, backwardRfl
+          }
+        out := out.push thm
+      return out
+
+@[noinline] private def mkSimpEntryOfDeclToUnfoldNoAux (declName : Name) :
+    MetaM (Array SimpEntry × Array (Name × Array Name)) := do
+  let env ← getEnv
+  if !(← getConstInfo declName).isDefinition &&
+      getOriginalConstKind? env declName == some .defn then
+    throwError "Invalid simp theorem `{.ofConstName declName}`: \
+      Expected a definition with an exposed body"
+  if ← Simp.ignoreEquations declName then
+    return (#[.toUnfold declName], #[])
+  else if let some eqns ← getEqnsFor? declName then
+    let mut entries : Array SimpEntry := #[]
+    for h : i in *...eqns.size do
+      let prio :=
+        if eqns.size > 100 then
+          if i + 1 == eqns.size then 0 else 1
+        else
+          100 - i
+      let thms ← mkSimpTheoremNoAux eqns[i] (prio := prio)
+      for t in thms do
+        entries := entries.push (.thm t)
+    if ← Simp.unfoldEvenWithEqns declName then
+      entries := entries.push (.toUnfold declName)
+    let env' ← getEnv
+    let unimported := eqns.filter fun eq => !env'.isImportedConst eq
+    let parents := if unimported.isEmpty then #[] else #[(declName, unimported)]
+    return (entries, parents)
+  else
+    return (#[.toUnfold declName], #[])
+
+@[noinline] private def appendUniqueEqnParents (acc src : Array (Name × Array Name)) :
+    Array (Name × Array Name) :=
+  src.foldl (init := acc) fun a p =>
+    if a.any (fun x => x.1 == p.1) then a else a.push p
+
+@[noinline] private def ensureEqnParentsOnBranch
+    (eqnParents : Array (Name × Array Name)) : MetaM Unit := do
+  for (parentDecl, eqns) in eqnParents do
+    let env ← getEnv
+    if eqns.any (fun eq => !env.containsOnBranch eq) then
+      let _ ← getEqnsFor? parentDecl
+      pure ()
+
+private def addCacheableName (acc : SimpTheorems × Array (Name × Array Name)) (nm : Name) :
+    MetaM (SimpTheorems × Array (Name × Array Name)) := do
+  let (st, parents) := acc
   let env ← getEnv
   match env.find? nm with
-  | some (.defnInfo _) => return (← st.addDeclToUnfold nm, nonEq)
-  | some cinfo =>
-    let isPureEq ← Meta.forallTelescopeReducing cinfo.type fun _ res =>
-      return res.isEq
-    if isPureEq then
-      return (← st.addConst nm, nonEq)
-    else
-      return (st, nonEq.push nm)
+  | some (.defnInfo _) =>
+    let (entries, newParents) ← mkSimpEntryOfDeclToUnfoldNoAux nm
+    let st' := entries.foldl (init := st) fun s e => s.addSimpEntry e
+    return (st', appendUniqueEqnParents parents newParents)
+  | some _ =>
+    let entries ← mkSimpTheoremNoAux nm
+    let st' := entries.foldl (init := st) fun s e => s.addSimpEntry (.thm e)
+    return (st', parents)
   | none => throwError "rare tactic: unknown simp constant `{nm}`"
 
 private def buildCachedThms (key : SimpKitKey) (names : Array Name) : MetaM CachedThms := do
-  let mut acc : SimpTheorems × Array Name := ({}, #[])
+  let mut acc : SimpTheorems × Array (Name × Array Name) := ({}, #[])
   for nm in names do
     acc ← addCacheableName acc nm
   return (key, acc.1, acc.2)
-
-private def finalizeCachedThms (entry : CachedThms) : MetaM SimpTheorems := do
-  let mut st := entry.2.1
-  for nm in entry.2.2 do
-    st ← st.addConst nm
-  return st
 
 private def lookupCachedEntry? (cacheKey : Name) (key : SimpKitKey) :
     CoreM (Option CachedThms) := do
@@ -1359,15 +1502,16 @@ private def lookupCachedEntry? (cacheKey : Name) (key : SimpKitKey) :
 private def getCachedSimpThms (cacheKey : Name) (names : Array Name) :
     MetaM SimpTheorems := do
   let key ← getSimpKitKey
-  let entry ← match ← lookupCachedEntry? cacheKey key with
-    | some e => pure e
-    | none =>
-      let newE ← buildCachedThms key names
-      thmsCacheRef.modifyGet fun m =>
-        match m[cacheKey]? with
-        | some cur => if cur.1 == key then (cur, m) else (newE, m.insert cacheKey newE)
-        | none => (newE, m.insert cacheKey newE)
-  finalizeCachedThms entry
+  if let some entry ← lookupCachedEntry? cacheKey key then
+    ensureEqnParentsOnBranch entry.2.2
+    return entry.2.1
+  let newE ← buildCachedThms key names
+  let entry ← thmsCacheRef.modifyGet fun m =>
+    match m[cacheKey]? with
+    | some cur => if cur.1 == key then (cur, m) else (newE, m.insert cacheKey newE)
+    | none => (newE, m.insert cacheKey newE)
+  ensureEqnParentsOnBranch entry.2.2
+  return entry.2.1
 
 private def mkCtxFromThms (thms : Array SimpTheorems) : MetaM Simp.Context := do
   Simp.mkContext (config := { failIfUnchanged := false, etaStruct := .none })

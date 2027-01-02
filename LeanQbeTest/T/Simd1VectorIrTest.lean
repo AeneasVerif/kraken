@@ -154,11 +154,11 @@ private def funcSimdFolded : Func [i64, i8, i32] [i64, i32, i32] :=
 
 /-! ## 3. Multi-Width `v128`/`v256` `Spill.hints` + `Rega` Verification (`XMM0..15`/`YMM0..15`) -/
 
-private meta def isX64VzeroDir : _root_.Directive → Bool
+private meta def isX64VzeroDir : Kraken.X64.Directive → Bool
   | .instr (.avx _ _ .vzeroupper) => true
   | _ => false
 
-private meta def countX64Vzero (ds : List _root_.Directive) : Nat :=
+private meta def countX64Vzero (ds : List Kraken.X64.Directive) : Nat :=
   ds.foldl (fun n d => if isX64VzeroDir d then n + 1 else n) 0
 
 private meta def countHintVmov {R V C : Type} (h : Hints R V C) : Nat :=

@@ -29,6 +29,7 @@ public section
 namespace LeanQbe.T.Arm64.KissatFidelityParam
 
 open Std Std.Internal.Sat Std.ExtHashMap
+open Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref

@@ -46,6 +46,7 @@ section
 
 namespace LeanQbeTest.T.X6EflagsSelectTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.RegaTestKit
 open LeanQbeTest.T.X64DirPreds
@@ -85,9 +86,7 @@ theorem cmpLshrSelect_cmpSink_spec (Γ : Env) (x t e : BitVec 64) (m : Mem 64) :
   apply Func.cmpSink_spec cmpLshrSelect_wf
   dsimp only [Func.spec, Func.wp, cmpLshrSelect, wp, Op.wp, OpCode.wp,
     op2, op3, vals, Arg.val, lift2, liftCmp, CmpOp.evalBits, i64]
-  have hf : (Ty.bits 64).hasFloat = false := rfl
-  simp only [hf, Bool.false_eq_true, ↓reduceIte]
-  exact ⟨rfl, trivial⟩
+  exact ⟨rfl, rfl⟩
 
 #guard
   IfOptImpl.isCmpClobberOp (.shl i64) &&

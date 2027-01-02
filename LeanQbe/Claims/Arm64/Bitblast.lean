@@ -32,6 +32,7 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.Bitblast
 
 open Std.Tactic.BVDecide Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64
+open Kraken.AArch64
 open Kraken (Labels)
 open LeanQbe.T.Examples.Bitblast LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec.Driver

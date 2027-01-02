@@ -33,6 +33,7 @@ section
 
 namespace LeanQbeTest.T.Arm64ZextSpillTest
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
 

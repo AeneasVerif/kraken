@@ -29,7 +29,7 @@ def_append_linked_cert
   (prevCert := Linked.cecCert) (segCert := Bmc.aigBmcLC)
   (cert := bmcCert) (hFns := h_bmc_fns) (hLink := h_bmc_link)
   (pfx := bmc) (emitFns := BmcEmitData.fns) (emitHints := BmcEmitData.hints)
-  (entrySym := "aig_bmc") (exactBound := 1936)
+  (entrySym := "aig_bmc") (exactBound := 2000)
   (boundLe2048 := bmc_bound_le_2048)
   hints by
     dsimp only [BmcEmitData.hints, bmcCert, LinkedCert.append]
