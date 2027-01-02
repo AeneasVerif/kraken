@@ -86,7 +86,8 @@ run_meta do
     ("vpternlogq $L, %ymm11, %ymm12, %ymm13", "vpternlogq ymm13, ymm12, ymm11, OFFSET L"),
     ("vshufps $L, %zmm5, %zmm6, %zmm7", "vshufps zmm7, zmm6, zmm5, OFFSET L"),
     ("vinserti64x4 $L, %ymm14, %zmm15, %zmm16", "vinserti64x4 zmm16, zmm15, ymm14, OFFSET L"),
-    ("vpclmulqdq $L, %zmm5, %zmm6, %zmm7", "vpclmulqdq zmm7, zmm6, zmm5, OFFSET L")
+    ("vpclmulqdq $L, %zmm5, %zmm6, %zmm7", "vpclmulqdq zmm7, zmm6, zmm5, OFFSET L"),
+    ("vzeroall", "vzeroall")
   ]
   for (att, expected) in cases do
     let got ← toIntel att

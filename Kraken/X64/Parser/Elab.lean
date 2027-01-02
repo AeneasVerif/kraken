@@ -1014,6 +1014,8 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       mkAppWidth (mkConst ``AvxOperation.vmovIn) #[toExpr n, dst, src]
   | `(x64_instr| vzeroupper) =>
     pure (toExpr (Instr.avx .W64 .W128 .vzeroupper))
+  | `(x64_instr| vzeroall) =>
+    pure (toExpr (Instr.avx .W64 .W128 .vzeroall))
   | `(x64_instr| $op:x64_xchg_op $op1:x64_operand, $op2:x64_operand) =>
     let width? ← evalSuffixWidth? op
     mkRegularInstr (width? := width?) do

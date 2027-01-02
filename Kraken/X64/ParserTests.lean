@@ -689,7 +689,8 @@ info: ⸨prog|
   vmovaps %ymm0, %ymm1
   vmovdqa %ymm3, %ymm4
   vmovdqu (%rsp), %zmm6
-  vzeroupper⸩ : List Directive
+  vzeroupper
+  vzeroall⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog|
@@ -745,6 +746,7 @@ info: ⸨prog|
   vmovdqa %ymm3, %ymm4
   vmovdqu (%rsp), %zmm6
   vzeroupper
+  vzeroall
 ⸩
 
 end syntax_cat_and_include
@@ -1151,6 +1153,7 @@ vmovq %rax, %xmm0
 vmovq %xmm3, %xmm2
 vmovq %xmm1, 24(%rsp)
 vzeroupper
+vzeroall
 ⸩,
     ⸨prog|
 seto %al
@@ -1287,6 +1290,7 @@ info: ⸨prog|
   vmovq %xmm0, 24(%rsp)
   pshufd $27, %xmm5, %xmm6
   vzeroupper
+  vzeroall
   sha256rnds2 %xmm0, %xmm2, %xmm1
   sha256msg1 %xmm4, %xmm5
   sha256msg2 16(%rsp), %xmm6
@@ -1305,6 +1309,7 @@ info: ⸨prog|
   vmovq %xmm0, 24(%rsp)
   pshufd $0x1b, %xmm5, %xmm6
   vzeroupper
+  vzeroall
   sha256rnds2 %xmm0, %xmm2, %xmm1
   sha256msg1 %xmm4, %xmm5
   sha256msg2 16(%rsp), %xmm6

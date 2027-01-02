@@ -314,6 +314,7 @@ inductive AvxOperation (w : AvxWidth)
   | vmovOut (n : Width) (_ : Dst n) (src : AvxReg w)
   | vmovq (_ : AvxReg w) (src : AvxReg w)
   | vzeroupper
+  | vzeroall
   -- SHA extensions
   | sha256rnds2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)  -- reads xmm0 implicitly
   | sha256msg1 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
