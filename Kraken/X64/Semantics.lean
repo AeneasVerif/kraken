@@ -180,6 +180,10 @@ def RegZmms.zeroUpper (s : RegZmms) : RegZmms :=
   [RegMm.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7, .mm8, .mm9, .mm10, .mm11, .mm12, .mm13,
     .mm14, .mm15].foldl (fun s r => s.set512 r (((s.get512 r).take 128).zeroExtend 512)) s
 
+def RegZmms.zeroAll (s : RegZmms) : RegZmms :=
+  [RegMm.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7, .mm8, .mm9, .mm10, .mm11, .mm12, .mm13,
+    .mm14, .mm15].foldl (fun s r => s.set512 r 0#512) s
+
 def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms := match r with
   | .zmm r => s.set512 r v  -- impossible
   | .ymm r => s.set512 r ((s.get512 r).replaceLow v)  -- impossible
@@ -1047,6 +1051,7 @@ match i with
   | .vmovOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
   | .vmovq dst src => next (s.setAvxReg dst (((s.zmms.get src).take 64).zeroExtend _))
   | .vzeroupper => next { s with zmms := s.zmms.zeroUpper }
+  | .vzeroall => next { s with zmms := s.zmms.zeroAll }
   | .sha256rnds2 dst src =>
     src.interp s p (checkAlign := true) (fun abef s =>
     dst.interp s p (fun cdgh s =>
