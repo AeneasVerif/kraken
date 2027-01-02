@@ -1144,6 +1144,8 @@ private def computeMCStateC (eP : Environment) (symM : MS (Name × Name)) (fnS :
       if dm.contains val && !cleanMC.contains c then dm := dm.insert c
     for (v, op, args) in sc.callSrcs do
       if !isUserFn op && !isPureEnvReadOpC op && args.any (·.any dm.contains) then dm := dm.insert v
+      if #["lean_st_ref_set", "lean_st_ref_put", "lean_st_ref_swap"].contains op &&
+          args.size >= 2 && args[1]!.any dm.contains then for r in args[0]! do dm := dm.insert r
     if dm.size == p then break
   return (cleanMC, dm)
 private def chkStdCallGatesC (callSrcs : Array (String × String × Array (Array String)))
@@ -1539,7 +1541,7 @@ private partial def chkAttrCbC (sp : SearchPath) (eP : Environment)
         if (!isU f || (rk &&& 3) != 0) && (kCl.contains clV || !nKC.contains clV) then
           kCl := kCl.erase clV; nKC := nKC.insert clV; newR := true
         if rk != 0 then
-          let nxt := retC[clV]?.getD 0 ||| ((if (rk &&& 3) != 0 then 2 else 0) ||| (rk &&& 12))
+          let nxt := retC[clV]?.getD 0 ||| ((if (rk &&& 3) != 0 then 2 else 0) ||| (rk &&& 76))
           if nxt != retC[clV]?.getD 0 then retC := retC.insert clV nxt; newR := true
         continue
       | _ => pure ()
@@ -1848,8 +1850,13 @@ private partial def chkSafeInitC (sp : SearchPath) (eP : Environment)
                 visM dC 32 cb {}) then return none
           else if attrExtOps.contains op then if aRefT || aCbs.isEmpty then return none else
             let (stdIrSyms, cycRef) := (← getStdSyms, ← IO.mkRef ({}, {}))
-            for cb in aCbs do if (← chkAttrCbC sp eP getModIR getModInits isAllowedInitMod symM
-                stdIrSyms visM cycRef dC 24 cb {}).isNone then return none
+            for cb in aCbs do
+              let some (cbDC, cbBd, _) ← loadFn cb | return none
+              let cbAr := (parseFnParamsC cbBd).elim 0 (·.size)
+              let gP := if cbAr > 0 then escClosGPsC eP symM cb 0 cbAr else #[]
+              let some (_, om) ← chkAttrCbC sp eP getModIR getModInits isAllowedInitMod symM
+                stdIrSyms visM cycRef cbDC 24 cb {} gP | return none
+              if om != 0 then return none
           else if noCbRegOps.contains op || op == "l_Std_Mutex_new___redArg" ||
               op == "l___private_Init_ShareCommon_0__ShareCommon_Internal_mkStateImpl" then
             if aRefT || !aCbs.isEmpty then return none

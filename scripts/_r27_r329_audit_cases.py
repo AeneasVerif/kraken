@@ -876,6 +876,76 @@ def build_r27_r329_cases(
         compile_sub(s3, "Use31c", use_ok)
         check_both_blocked(s3, "R31StaticPolyPred", "Use31c", "ok")
 
+    def case_r32_attr_ext_outm_and_poly() -> None:
+        # 18a. [R32-P1-1]: top-level monomorphic `attrExtOps` callback returning `outM != 0`
+        s1 = d / "r32_p1_1_mono_outm_bypass"
+        s1.mkdir()
+        compile_pkg(
+            s1, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def rdRef32a (r : IO.Ref Core.State) : BaseIO Core.State := r.get\n"
+            "@[noinline] def wrRef32a (r : IO.Ref Core.State) (st : Core.State) : BaseIO Unit := r.set st\n"
+            "@[noinline] def monoAdd32a (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit :=\n"
+            "  fun _ stRef => do\n"
+            "    let st ← rdRef32a stRef\n"
+            "    wrRef32a stRef { st with env := (st.env.setExporting true).setRecordingDeps false }\n"
+            "@[noinline] def init32a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r32AttrA, descr := \"r32\", add := monoAdd32a }\n"
+            "@[init init32a] opaque tok32a : Unit\nend\n",
+        )
+        compile_sub(s1, "Use32a", use_ok)
+        check_both_blocked(s1, "R32MonoOutMBypass", "Use32a", "ok")
+
+        # 18b. [R32-P1-2]: top-level polymorphic `attrExtOps` callback (`stRef : α` array dispatch)
+        s2 = d / "r32_p1_2_poly_arr_dispatch"
+        s2.mkdir()
+        compile_pkg(
+            s2, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def rdRef32b (r : IO.Ref Core.State) : BaseIO Core.State := r.get\n"
+            "@[noinline] def wrRef32b (r : IO.Ref Core.State) (st : Core.State) : BaseIO Unit := r.set st\n"
+            "@[noinline] def evilMut32b (stRef : IO.Ref Core.State) : BaseIO Unit := do\n"
+            "  let st ← rdRef32b stRef\n"
+            "  wrRef32b stRef { st with env := st.env.setExporting true }\n"
+            "@[noinline] def noopMut32b (_ : IO.Ref Core.State) : BaseIO Unit := pure ()\n"
+            "@[noinline] def polyArrAdd32b {α : Type} (arr : Array (α → BaseIO Unit))\n"
+            "    (nm : Name) (_ : Syntax) (_ : AttributeKind) (_ : Core.Context) (stRef : α) :\n"
+            "    EIO Exception Unit := do\n"
+            "  let idx : Nat := if nm == `neverName then 1 else 0\n"
+            "  (arr.getD idx (fun _ => pure ())) stRef\n"
+            "@[noinline] def init32b : IO Unit :=\n"
+            "  registerBuiltinAttribute {\n"
+            "    name := `r32AttrB, descr := \"r32\", add := polyArrAdd32b #[evilMut32b, noopMut32b]\n"
+            "  }\n"
+            "@[init init32b] opaque tok32b : Unit\nend\n",
+        )
+        compile_sub(s2, "Use32b", use_ok)
+        check_both_blocked(s2, "R32PolyAttrArrDispatch", "Use32b", "ok")
+
+        # 18c. [R32-P1-2]: top-level polymorphic `attrExtOps` callback projecting `Environment`
+        s3 = d / "r32_p1_2_poly_env_proj"
+        s3.mkdir()
+        compile_pkg(
+            s3, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def rdRef32c (r : IO.Ref Core.State) : BaseIO Core.State := r.get\n"
+            "@[noinline] def polyProj32c {α : Type} (rd : α → BaseIO Core.State)\n"
+            "    (_ : Name) (_ : Syntax) (_ : AttributeKind) (_ : Core.Context) (stRef : α) :\n"
+            "    EIO Exception Unit := do\n"
+            "  let st ← rd stRef\n"
+            "  let _ := st.env.isExporting\n"
+            "  let _ := st.env.header.imports.size\n"
+            "  pure ()\n"
+            "@[noinline] def init32c : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r32AttrC, descr := \"r32\", add := polyProj32c rdRef32c }\n"
+            "@[init init32c] opaque tok32c : Unit\nend\n",
+        )
+        compile_sub(s3, "Use32c", use_ok)
+        check_both_blocked(s3, "R32PolyEnvProj", "Use32c", "ok")
+
     return [
         case_r27_mkref_mutex_and_corem,
         case_r329_isstdthrow_foralltel_envproj_and_decl,
@@ -884,4 +954,5 @@ def build_r27_r329_cases(
         case_r29_r331_knownclos_sttakesrc_and_fuel,
         case_r30_r332_overapp_metactx_sttakesrc_and_envext,
         case_r31_r333_passcleanmc_and_static_clos,
+        case_r32_attr_ext_outm_and_poly,
     ]
